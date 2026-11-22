@@ -600,12 +600,79 @@ function openReserveModal(bookId) {
   openModal('modalCheckout');
 }
 
-function confirmCheckout() {
+async function confirmCheckout() {
   if (!activeReserveConfig) return;
 
   const state = getState();
   const paymentMethod = document.querySelector('input[name="checkout_payment"]:checked').value;
   const isPaid = paymentMethod === 'bkash' || paymentMethod === 'nagad';
+
+  // Live MySQL persistence via Backend API
+  try {
+    const res = await fetch('/api/book/reserve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        edition_id: activeReserveConfig.bookId,
+        is_used: activeReserveConfig.isUsed,
+        listing_id: activeReserveConfig.usedListingId,
+        payment_method: paymentMethod
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.reservation) {
+        const savedRes = {
+          id: data.reservation.id,
+          numericId: data.reservation.numericId,
+          studentId: 'STU2025002',
+          studentName: 'Junior Enrolled Student',
+          studentEmail: 'student2@campuspages.test',
+          programCode: 'BCS',
+          status: data.reservation.status,
+          paymentMethod: data.reservation.paymentMethod,
+          qrToken: data.reservation.qrToken,
+          qrSvg: data.reservation.qrSvg,
+          createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+          totalAmount: data.reservation.totalAmount,
+          items: [
+            {
+              bookId: activeReserveConfig.bookId,
+              title: activeReserveConfig.title,
+              edition: activeReserveConfig.edition,
+              courseCode: activeReserveConfig.courseCode,
+              isUsed: activeReserveConfig.isUsed,
+              listingId: activeReserveConfig.usedListingId,
+              price: activeReserveConfig.price
+            }
+          ]
+        };
+
+        if (activeReserveConfig.isUsed) {
+          const listing = state.usedListings.find((l) => l.id === activeReserveConfig.usedListingId);
+          if (listing) listing.status = 'reserved';
+        } else {
+          const book = state.books.find((b) => b.id === activeReserveConfig.bookId);
+          if (book) book.qtyReserved += 1;
+        }
+
+        state.reservations.unshift(savedRes);
+        saveState();
+        closeModal('modalCheckout');
+
+        displayPickupPass(savedRes);
+        showToast('Saved to MySQL Database!', `Slip ${savedRes.id} confirmed.`);
+
+        renderStudentCatalog();
+        renderOwnerDashboard();
+        renderNotifications();
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('Backend reserve endpoint unavailable, continuing in simulation:', err);
+  }
+
   const newNumericId = state.reservations.length + 1;
   const resCode = `RES-2026-${String(newNumericId).padStart(3, '0')}`;
   const qrToken = generateSecureToken(32);
@@ -679,11 +746,71 @@ function confirmCheckout() {
   renderNotifications();
 }
 
-function reserveBundle() {
+async function reserveBundle() {
   const state = getState();
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
   const sem = state.activeSemester === 'all' ? 4 : state.activeSemester;
+
+  // Live MySQL atomic reservation via Backend API
+  try {
+    const res = await fetch('/api/bundle/reserve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        programme_id: progId,
+        semester: sem,
+        payment_method: 'cash'
+      })
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.reservation) {
+        const bundleReservation = {
+          id: data.reservation.id,
+          numericId: data.reservation.numericId,
+          studentId: 'STU2025002',
+          studentName: 'Junior Enrolled Student',
+          studentEmail: 'student2@campuspages.test',
+          programCode: 'BCS',
+          status: data.reservation.status,
+          paymentMethod: data.reservation.paymentMethod,
+          qrToken: data.reservation.qrToken,
+          qrSvg: data.reservation.qrSvg,
+          createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+          totalAmount: data.reservation.totalAmount,
+          items: data.reservation.items.map(i => ({
+            bookId: i.edition_id,
+            title: i.title,
+            edition: i.edition,
+            courseCode: i.courseCode,
+            isUsed: false,
+            listingId: null,
+            price: i.price
+          }))
+        };
+
+        state.reservations.unshift(bundleReservation);
+        // Sync local stock representation
+        state.books.forEach(b => {
+          if (data.reservation.items.some(item => item.edition_id === b.id)) {
+            b.qtyReserved = (b.qtyReserved || 0) + 1;
+          }
+        });
+        saveState();
+
+        renderStudentCatalog();
+        renderOwnerDashboard();
+        renderNotifications();
+
+        displayPickupPass(bundleReservation);
+        showToast('Saved to MySQL Database!', `Bundle ${bundleReservation.id} created.`);
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('Backend bundle API unavailable, continuing in simulation:', err);
+  }
 
   const bundleBooks = state.books.filter(
     (b) => b.programmeId === progId && (b.semester === sem || state.activeSemester === 'all')
@@ -775,7 +902,7 @@ function displayPickupPass(res) {
   }
 
   if (qrContainer) {
-    qrContainer.innerHTML = generateQRCodeSVG(res.qrToken, 190);
+    qrContainer.innerHTML = res.qrSvg || generateQRCodeSVG(res.qrToken, 190);
   }
 
   if (itemsContainer) {

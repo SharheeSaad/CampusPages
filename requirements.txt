@@ -4,4 +4,4 @@ cryptography>=42.0.0
 python-dotenv>=1.0.0
 qrcode[pil]>=7.4.2
 Pillow>=11.0.0
-Werkzeug>=3.0.0ss
+Werkzeug>=3.0.0

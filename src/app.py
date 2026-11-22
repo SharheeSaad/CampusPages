@@ -3,6 +3,10 @@ import json
 from flask import Flask, render_template, send_from_directory, Response, jsonify
 from dotenv import load_dotenv
 from src.db import get_db_connection
+from src.routes.auth import auth_bp
+from src.routes.catalogue import catalogue_bp
+from src.routes.reservations import reservations_bp
+
 
 load_dotenv()
 
@@ -221,6 +225,11 @@ def fetch_mysql_state():
 def create_app():
     app = Flask(__name__)
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "campuspages-dev-secret-key-2026")
+
+    # Register Phase 3 Route Blueprints
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(catalogue_bp)
+    app.register_blueprint(reservations_bp)
 
     @app.route("/")
     def index():

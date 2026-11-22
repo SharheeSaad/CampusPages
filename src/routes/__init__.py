@@ -1,0 +1,1 @@
+# CampusPages route blueprints
