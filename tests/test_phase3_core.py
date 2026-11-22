@@ -10,6 +10,14 @@ class TestPhase3CoreFlow(unittest.TestCase):
         cls.app.config["TESTING"] = True
         cls.client = cls.app.test_client()
 
+    def setUp(self):
+        """Ensures test idempotency by restoring baseline listing state."""
+        conn = get_db_connection()
+        with conn.cursor() as cursor:
+            cursor.execute("UPDATE used_listings SET status = 'available' WHERE listing_id = 1;")
+        conn.commit()
+        conn.close()
+
     def test_tc01_authentication_login_success(self):
         """TC-01: Authenticate enrolled student with correct credentials."""
         response = self.client.post("/api/auth/login", json={
