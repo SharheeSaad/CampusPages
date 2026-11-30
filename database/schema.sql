@@ -13,7 +13,9 @@ USE campuspages_db;
 CREATE TABLE programmes (
     programme_id INT AUTO_INCREMENT PRIMARY KEY,
     code VARCHAR(20) NOT NULL UNIQUE,
-    name VARCHAR(150) NOT NULL
+    name VARCHAR(150) NOT NULL,
+    total_semesters INT NOT NULL DEFAULT 9,
+    CONSTRAINT ck_programmes_semesters CHECK (total_semesters >= 1 AND total_semesters <= 12)
 ) ENGINE=InnoDB;
 
 -- 2. forecast_params (D3 Syllabus & Forecast Parameters), one row per programme
@@ -30,6 +32,7 @@ CREATE TABLE forecast_params (
 -- Students need a student_no and programme; instructors/owner have neither.
 CREATE TABLE users (
     user_id INT AUTO_INCREMENT PRIMARY KEY,
+    login_id VARCHAR(50) NOT NULL UNIQUE,
     email VARCHAR(120) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     full_name VARCHAR(100) NOT NULL,

@@ -54,13 +54,17 @@ INSERT INTO forecast_params (programme_id, buy_rate, buffer) VALUES
 
 -- ---------------------------------------------------------------------
 -- 3. users (D1 User Accounts)
--- Plaintext login: Password123!
+-- Demo logins:
+--   Admin:   login_id='admin',      password='admin'
+--   Faculty: login_id='1800001',    password='123'
+--   Student: login_id='1702400001', password='123'
+--   Student: login_id='1702500002', password='123'
 -- ---------------------------------------------------------------------
-INSERT INTO users (user_id, email, password_hash, full_name, role, student_no, programme_id, current_semester) VALUES
-(1, 'owner@campuspages.test', 'scrypt:32768:8:1$c0cLaOJ6fOXTMLky$4adf564c4b94d7cabc7ac2579924c7cdb8999f134e2eebfb34254bb3081b4f20917ff7fa882e5af67b3660648d5dcad2a0c85e5bc1d356723b2b790854d46d3d', 'Campus Store Admin', 'owner', NULL, NULL, NULL),
-(2, 'instructor@campuspages.test', 'scrypt:32768:8:1$CAxuu3QWIAAkaugx$67664b0805fac8a7f9e62c44169fc8c828b654ba1dc74ddb9ad6c48b507dd9d1e7b5cf86896cebb5de98757a901bb4a2c0c06a776a4efe034fd4aca3514e0256', 'Dr. Syllabus Instructor', 'instructor', NULL, NULL, NULL),
-(3, 'student1@campuspages.test', 'scrypt:32768:8:1$hkwH1k9qecwTUTDf$5f7535b8bfc47cc103b1d21b127426dfcd145bb3e28d4a881d1beae329fbc84c8b292c2321067ba2661efc069a66a2b69aaddb9f0f98b2c376081a3f72aa201e', 'Senior Resale Student', 'student', 'STU2024001', 1, 4),
-(4, 'student2@campuspages.test', 'scrypt:32768:8:1$Gzae18CtsGes3JZe$ccddfaaccfcf7c627dd90594a1177948d65077e18058e80664ddb1b752ae77e44f7302c1879db1f53d5f6d7632ad5eaa9fe71d26ecc3f669b57e534ae3e31e7b', 'Junior Enrolled Student', 'student', 'STU2025002', 1, 2);
+INSERT INTO users (user_id, login_id, email, password_hash, full_name, role, student_no, programme_id, current_semester) VALUES
+(1, 'admin',      'owner@campuspages.test',      'scrypt:32768:8:1$tM5ZLBh543KYX52i$620f31733820ad84f9290adeaf002ec56528077879fe747b4f4e92c9368ad19c7e1f82c8123bcf28a92c2edd312506060998abcc84bb4e857748ecd9b7085f56', 'Campus Store Admin',      'owner',      NULL,         NULL, NULL),
+(2, '1800001',    'instructor@campuspages.test', 'scrypt:32768:8:1$uY8udX3UgERPAvsD$8f42a3d9e3e16c34ba3650ce7efaf75c5f8753f536f774a0c1bf11951517ee8d25e7ab44f081e65a28797148007ebac075d251e083f4f7d4f8f59b6e324a64ef', 'Dr. Syllabus Instructor', 'instructor', NULL,         NULL, NULL),
+(3, '1702400001', 'student1@campuspages.test',   'scrypt:32768:8:1$4EUcUB6N979f70ql$f94931f29f21c2e3111321c25d5f04f12e1aed60d33bd0496e658e24b77fc7bf74ecb74cfab85361d1e6bf33c83fc525a41f9973668e752767e8de264983f09f', 'Senior Resale Student',   'student',    '1702400001', 1,    4),
+(4, '1702500002', 'student2@campuspages.test',   'scrypt:32768:8:1$LNeJad7NDC75ADO5$3a01839e45bfbf640a6e7bdf4ca6fe98949edb5fa03a89b9601d4380a67ea4b11585ca4bbce0084311246865cb668fc5f7a024705745468c2e1348f5938b9ab7', 'Junior Enrolled Student', 'student',    '1702500002', 1,    2);
 
 -- ---------------------------------------------------------------------
 -- 4. courses (D2 Academic Catalogue - All Programmes with Credits & Semesters)

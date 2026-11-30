@@ -1,11 +1,14 @@
 from flask import Blueprint, request, jsonify, session
 from src.db import get_db_connection
+from src.routes.auth import login_required, role_required
 from src.services.qr_service import generate_secure_token, generate_qr_svg, generate_qr_png_base64
 
 reservations_bp = Blueprint("reservations", __name__)
 
+
 @reservations_bp.route("/bundle/reserve", methods=["POST"])
 @reservations_bp.route("/api/bundle/reserve", methods=["POST"])
+@role_required("student")
 def reserve_bundle():
     """
     FR-03: Single-Step Semester Bundle Reservation.
@@ -17,11 +20,7 @@ def reserve_bundle():
     programme_id = int(data.get("programme_id") or session.get("programme_id") or 1)
     semester = int(data.get("semester") or session.get("current_semester") or 4)
     payment_method = (data.get("payment_method") or "cash").lower()
-    student_id = session.get("user_id") or data.get("student_user_id")
-
-    # If student is not logged in via session, fall back to Junior Enrolled Student (user_id=4, STU2025002) for prototype demo
-    if not student_id:
-        student_id = 4
+    student_id = session["user_id"]
 
     if payment_method not in ["cash", "bkash", "nagad"]:
         return jsonify({"success": False, "error": "Invalid payment method. Must be cash, bkash, or nagad."}), 400
@@ -85,7 +84,6 @@ def reserve_bundle():
                     VALUES (%s, %s, NULL, %s);
                 """, (reservation_id, book["edition_id"], price))
 
-                # Increment stock reservation
                 cursor.execute("""
                     UPDATE stock 
                     SET qty_reserved = qty_reserved + 1
@@ -115,8 +113,6 @@ def reserve_bundle():
             """, (student_id, f"Semester bundle reserved successfully! Order {reservation_code}. Show QR pass at Level 3 campus counter."))
 
         conn.commit()
-
-        # Generate QR presentation
         qr_svg = generate_qr_svg(qr_token)
 
         return jsonify({
@@ -125,7 +121,8 @@ def reserve_bundle():
             "reservation": {
                 "id": reservation_code,
                 "numericId": reservation_id,
-                "studentId": student_id,
+                "studentId": session.get("student_no") or session.get("login_id"),
+                "studentName": session.get("full_name"),
                 "status": initial_status,
                 "paymentMethod": payment_method,
                 "totalAmount": total_amount,
@@ -141,8 +138,10 @@ def reserve_bundle():
     finally:
         conn.close()
 
+
 @reservations_bp.route("/book/reserve", methods=["POST"])
 @reservations_bp.route("/api/book/reserve", methods=["POST"])
+@role_required("student")
 def reserve_single_book():
     """
     Reserve an individual book (new copy from stock or verified used listing).
@@ -153,7 +152,7 @@ def reserve_single_book():
     is_used = bool(data.get("is_used", False))
     listing_id = data.get("listing_id")
     payment_method = (data.get("payment_method") or "cash").lower()
-    student_id = session.get("user_id") or data.get("student_user_id") or 4
+    student_id = session["user_id"]
 
     if not edition_id:
         return jsonify({"success": False, "error": "Edition ID is required."}), 400
@@ -161,7 +160,6 @@ def reserve_single_book():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            # 1. Determine price and verify availability
             if is_used:
                 if not listing_id:
                     return jsonify({"success": False, "error": "Listing ID is required for used copy."}), 400
@@ -189,11 +187,9 @@ def reserve_single_book():
                     return jsonify({"success": False, "error": "This book is currently out of stock."}), 400
                 price = float(ed["new_price"])
 
-            # 2. Generate secure token
             qr_token = generate_secure_token(32)
             initial_status = "paid_reserved" if payment_method in ["bkash", "nagad"] else "unpaid_reserved"
 
-            # 3. Create master reservation
             cursor.execute("""
                 INSERT INTO reservations (student_id, status, payment_method, qr_token)
                 VALUES (%s, %s, %s, %s);
@@ -201,34 +197,42 @@ def reserve_single_book():
             reservation_id = cursor.lastrowid
             reservation_code = f"RES-2026-{str(reservation_id).zfill(3)}"
 
-            # 4. Create line item
             cursor.execute("""
                 INSERT INTO reservation_items (reservation_id, edition_id, listing_id, unit_price)
                 VALUES (%s, %s, %s, %s);
             """, (reservation_id, edition_id, listing_id if is_used else None, price))
 
-            # 5. Decrement inventory availability
             if is_used:
-                cursor.execute("UPDATE used_listings SET status = 'reserved' WHERE listing_id = %s;", (listing_id,))
+                # Atomic reservation guard
+                cursor.execute("UPDATE used_listings SET status = 'reserved' WHERE listing_id = %s AND status = 'available';", (listing_id,))
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "Used copy was already reserved."}), 409
             else:
                 cursor.execute("UPDATE stock SET qty_reserved = qty_reserved + 1 WHERE edition_id = %s;", (edition_id,))
 
-            # 6. Record payment if prepaid
             if payment_method in ["bkash", "nagad"]:
                 cursor.execute("""
                     INSERT INTO transactions (reservation_id, txn_type, amount)
                     VALUES (%s, 'payment', %s);
                 """, (reservation_id, price))
 
-        conn.commit()
+            cursor.execute("""
+                INSERT INTO notifications (user_id, message, is_read)
+                VALUES (%s, %s, FALSE);
+            """, (student_id, f"Pickup pass {reservation_code} ready! Present QR at Level 3 Campus Store."))
 
+        conn.commit()
         qr_svg = generate_qr_svg(qr_token)
+
         return jsonify({
             "success": True,
             "message": "Book reservation confirmed!",
             "reservation": {
                 "id": reservation_code,
                 "numericId": reservation_id,
+                "studentId": session.get("student_no") or session.get("login_id"),
+                "studentName": session.get("full_name"),
                 "qrToken": qr_token,
                 "qrSvg": qr_svg,
                 "status": initial_status,
@@ -242,8 +246,10 @@ def reserve_single_book():
     finally:
         conn.close()
 
+
 @reservations_bp.route("/checkout/pay", methods=["POST"])
 @reservations_bp.route("/api/checkout/pay", methods=["POST"])
+@role_required("student")
 def checkout_pay():
     """FR-07: Settle or prepay reservation via mobile wallet (bKash/Nagad)."""
     data = request.get_json(silent=True) or request.form.to_dict()
@@ -256,7 +262,6 @@ def checkout_pay():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            # Look up reservation and calculate total amount
             cursor.execute("""
                 SELECT r.reservation_id, r.status, r.student_id,
                        COALESCE(SUM(ri.unit_price), 0) AS total_amount
@@ -269,20 +274,19 @@ def checkout_pay():
 
             if not res:
                 return jsonify({"success": False, "error": "Reservation not found."}), 404
-
+            if res["student_id"] != session["user_id"]:
+                return jsonify({"success": False, "error": "Forbidden."}), 403
             if res["status"] == "paid_reserved":
                 return jsonify({"success": False, "error": "Reservation is already prepaid."}), 400
 
             total_amount = float(res["total_amount"])
 
-            # Update reservation status to paid_reserved
             cursor.execute("""
                 UPDATE reservations 
                 SET status = 'paid_reserved', payment_method = %s
                 WHERE reservation_id = %s;
             """, (payment_method, reservation_id))
 
-            # Record into immutable transactions ledger
             cursor.execute("""
                 INSERT INTO transactions (reservation_id, txn_type, amount)
                 VALUES (%s, 'payment', %s);
@@ -301,8 +305,66 @@ def checkout_pay():
     finally:
         conn.close()
 
+
+@reservations_bp.route("/reservations/cancel", methods=["POST"])
+@reservations_bp.route("/api/reservations/cancel", methods=["POST"])
+@role_required("student")
+def cancel_reservation():
+    """FR-09: Cancel an active reservation, release stock/used listings, and log refund if prepaid."""
+    data = request.get_json(silent=True) or request.form.to_dict()
+    reservation_id = data.get("reservation_id")
+    if not reservation_id:
+        return jsonify({"success": False, "error": "Reservation ID is required."}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT reservation_id, student_id, status
+                FROM reservations
+                WHERE reservation_id = %s;
+            """, (reservation_id,))
+            res = cursor.fetchone()
+            if not res:
+                return jsonify({"success": False, "error": "Reservation not found."}), 404
+            if res["student_id"] != session["user_id"]:
+                return jsonify({"success": False, "error": "Forbidden."}), 403
+            if res["status"] in ["completed", "cancelled"]:
+                return jsonify({"success": False, "error": f"Cannot cancel reservation in '{res['status']}' state."}), 400
+
+            cursor.execute("SELECT edition_id, listing_id, unit_price FROM reservation_items WHERE reservation_id = %s;", (reservation_id,))
+            items = cursor.fetchall()
+            total_amount = sum(float(i["unit_price"]) for i in items)
+
+            for item in items:
+                if item["listing_id"]:
+                    cursor.execute("UPDATE used_listings SET status = 'available' WHERE listing_id = %s;", (item["listing_id"],))
+                else:
+                    cursor.execute("UPDATE stock SET qty_reserved = GREATEST(0, qty_reserved - 1) WHERE edition_id = %s;", (item["edition_id"],))
+
+            was_paid = res["status"] == "paid_reserved"
+            cursor.execute("UPDATE reservations SET status = 'cancelled' WHERE reservation_id = %s;", (reservation_id,))
+
+            if was_paid and total_amount > 0:
+                cursor.execute("INSERT INTO transactions (reservation_id, txn_type, amount) VALUES (%s, 'refund', %s);", (reservation_id, total_amount))
+
+            cursor.execute("""
+                INSERT INTO notifications (user_id, message, is_read)
+                VALUES (%s, %s, FALSE);
+            """, (session["user_id"], f"Reservation RES-2026-{str(reservation_id).zfill(3)} cancelled.{' Refund recorded.' if was_paid else ''}"))
+
+        conn.commit()
+        return jsonify({"success": True, "message": "Reservation cancelled.", "refunded": was_paid})
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        conn.close()
+
+
 @reservations_bp.route("/reservations/slip/<int:reservation_id>", methods=["GET"])
 @reservations_bp.route("/api/reservations/slip/<int:reservation_id>", methods=["GET"])
+@login_required
 def get_reservation_slip(reservation_id):
     """FR-08: Retrieve complete reservation pickup slip with scannable QR code."""
     conn = get_db_connection()
@@ -311,13 +373,14 @@ def get_reservation_slip(reservation_id):
             cursor.execute("""
                 SELECT 
                     r.reservation_id,
+                    r.student_id,
                     r.status,
                     r.payment_method,
                     r.qr_token,
                     CAST(r.created_at AS CHAR) AS created_at,
                     u.full_name AS student_name,
                     u.email AS student_email,
-                    COALESCE(u.student_no, 'STU2025002') AS student_no,
+                    COALESCE(u.student_no, u.login_id) AS student_no,
                     p.code AS programme_code
                 FROM reservations r
                 JOIN users u ON r.student_id = u.user_id
@@ -328,8 +391,9 @@ def get_reservation_slip(reservation_id):
 
             if not res:
                 return jsonify({"success": False, "error": "Pickup slip not found."}), 404
+            if session.get("role") == "student" and res["student_id"] != session["user_id"]:
+                return jsonify({"success": False, "error": "Forbidden."}), 403
 
-            # Fetch line items
             cursor.execute("""
                 SELECT 
                     ri.item_id,
@@ -353,10 +417,8 @@ def get_reservation_slip(reservation_id):
                 i["price"] = float(i["price"])
                 i["isUsed"] = i["listing_id"] is not None
 
-            # Generate SVG and base64 PNG
             qr_svg = generate_qr_svg(res["qr_token"])
             qr_png = generate_qr_png_base64(res["qr_token"])
-
             res_code = f"RES-2026-{str(res['reservation_id']).zfill(3)}"
 
             return jsonify({
@@ -381,10 +443,12 @@ def get_reservation_slip(reservation_id):
     finally:
         conn.close()
 
+
 @reservations_bp.route("/api/reservations/my", methods=["GET"])
+@role_required("student")
 def get_my_reservations():
     """Lists all active and past pickup slips for the current student."""
-    student_id = session.get("user_id") or 4  # Default to student2 for demo
+    student_id = session["user_id"]
 
     conn = get_db_connection()
     try:
@@ -411,5 +475,126 @@ def get_my_reservations():
                 s["totalAmount"] = float(s["total_amount"])
 
             return jsonify({"success": True, "reservations": slips})
+    finally:
+        conn.close()
+
+
+@reservations_bp.route("/waitlist/join", methods=["POST"])
+@reservations_bp.route("/api/waitlist/join", methods=["POST"])
+@role_required("student")
+def join_waitlist():
+    """FR-04: Join waitlist for an out-of-stock textbook edition."""
+    data = request.get_json(silent=True) or request.form.to_dict()
+    edition_id = data.get("edition_id")
+    student_id = session["user_id"]
+
+    if not edition_id:
+        return jsonify({"success": False, "error": "Edition ID is required."}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT waitlist_id FROM waitlist WHERE student_id = %s AND edition_id = %s;", (student_id, edition_id))
+            if cursor.fetchone():
+                return jsonify({"success": False, "error": "You are already on the waitlist for this textbook."}), 409
+
+            cursor.execute("INSERT INTO waitlist (student_id, edition_id) VALUES (%s, %s);", (student_id, edition_id))
+            waitlist_id = cursor.lastrowid
+
+            cursor.execute("""
+                SELECT b.title FROM editions e JOIN books b ON e.book_id = b.book_id WHERE e.edition_id = %s;
+            """, (edition_id,))
+            book = cursor.fetchone()
+            title = book["title"] if book else "Textbook"
+
+            cursor.execute("""
+                INSERT INTO notifications (user_id, message, is_read)
+                VALUES (%s, %s, FALSE);
+            """, (student_id, f"Waitlist confirmed for '{title}'. We will notify you upon restock or used intake."))
+
+        conn.commit()
+        return jsonify({"success": True, "waitlist_id": waitlist_id, "message": "Added to restock waitlist!"}), 201
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        conn.close()
+
+
+@reservations_bp.route("/used/list", methods=["POST"])
+@reservations_bp.route("/api/used/list", methods=["POST"])
+@role_required("student")
+def submit_used_listing():
+    """FR-05: Senior student submits a used textbook listing for counter inspection."""
+    data = request.get_json(silent=True) or request.form.to_dict()
+    edition_id = data.get("edition_id")
+    declared_condition = (data.get("declared_condition") or "good").lower()
+    asking_price = data.get("asking_price")
+    seller_id = session["user_id"]
+
+    # Map UI 'like_new' -> schema 'good' if needed (schema ENUM is 'good', 'fair', 'acceptable')
+    if declared_condition == "like_new":
+        declared_condition = "good"
+
+    if declared_condition not in ["good", "fair", "acceptable"]:
+        return jsonify({"success": False, "error": "Invalid condition. Choose good, fair, or acceptable."}), 400
+
+    try:
+        asking_price = float(asking_price)
+        if asking_price <= 0:
+            raise ValueError()
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Asking price must be a positive number."}), 400
+
+    if not edition_id:
+        return jsonify({"success": False, "error": "Course book edition is required."}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT e.edition_id, b.title
+                FROM editions e
+                JOIN books b ON e.book_id = b.book_id
+                WHERE e.edition_id = %s;
+            """, (edition_id,))
+            ed = cursor.fetchone()
+            if not ed:
+                return jsonify({"success": False, "error": "Selected textbook edition not found."}), 404
+
+            cursor.execute("""
+                INSERT INTO used_listings (seller_id, edition_id, declared_condition, asking_price, status)
+                VALUES (%s, %s, %s, %s, 'pending_inspection');
+            """, (seller_id, edition_id, declared_condition, asking_price))
+            listing_id = cursor.lastrowid
+
+            cursor.execute("""
+                INSERT INTO notifications (user_id, message, is_read)
+                VALUES (%s, %s, FALSE);
+            """, (seller_id, f"Used listing #LST-{listing_id} for '{ed['title']}' submitted. Drop off at Level 3 counter for grading."))
+
+        conn.commit()
+        return jsonify({
+            "success": True,
+            "listing_id": listing_id,
+            "message": "Book submitted for physical inspection at Level 3 counter."
+        }), 201
+    except Exception as e:
+        conn.rollback()
+        return jsonify({"success": False, "error": str(e)}), 500
+    finally:
+        conn.close()
+
+
+@reservations_bp.route("/api/notifications/read", methods=["POST"])
+@login_required
+def mark_notifications_read():
+    """Marks all notifications for the current user as read in MySQL."""
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("UPDATE notifications SET is_read = TRUE WHERE user_id = %s;", (session["user_id"],))
+        conn.commit()
+        return jsonify({"success": True})
     finally:
         conn.close()

@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Portal | CampusPages</title>
+
+  <!-- Early Dark Mode Bootstrap -->
+  <script>
+    if (localStorage.getItem('campuspages_theme') === 'dark' || (!('campuspages_theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            ucsi: {
+              50: '#fef2f2',
+              100: '#fee2e2',
+              500: '#ef4444',
+              600: '#dc2626',
+              700: '#b91c1c',
+              900: '#7f1d1d',
+            }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-sans min-h-screen flex flex-col antialiased transition-colors duration-200 selection:bg-red-100 dark:selection:bg-red-900 selection:text-red-900 dark:selection:text-red-100">
+
+  <!-- ===================================================================== -->
+  <!-- Dedicated Admin Navigation Bar                                         -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+
+      <a href="/admin" class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-red-700 to-rose-600 flex items-center justify-center text-white font-black text-xl shadow-sm shadow-red-500/20">
+          CP
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-black text-lg text-slate-900 dark:text-white tracking-tight leading-none">CampusPages</span>
+            <span class="px-2 py-0.5 text-[10px] font-extrabold bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 rounded-full uppercase tracking-wider">Store Admin</span>
+          </div>
+          <p class="text-xs text-slate-500 dark:text-slate-400 font-medium">Operations, Intake & Forecast Console</p>
+        </div>
+      </a>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="hidden xl:flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          <span>September 2026 Term</span>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 rounded-xl text-xs">
+          <span class="font-extrabold uppercase tracking-wider text-[10px] text-red-700 dark:text-red-300">Owner / Admin</span>
+          <span class="h-3 w-px bg-red-200 dark:bg-red-800"></span>
+          <span class="font-mono font-bold text-slate-800 dark:text-slate-100">{{ user.get('login_id') }}</span>
+        </div>
+
+        <!-- Dark Mode Toggle -->
+        <button onclick="toggleDarkMode()" id="btnDarkMode" 
+                class="p-2 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all" 
+                title="Toggle Dark / Light Mode">
+          <svg id="themeIconMoon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/>
+          </svg>
+          <svg id="themeIconSun" class="w-5 h-5 hidden dark:block text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
+          </svg>
+        </button>
+
+        <!-- Notification Bell -->
+        <div class="relative">
+          <button onclick="toggleNotifications()" class="p-2 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl relative transition-all" title="Notifications">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
+            <span id="notificationBadge" class="absolute top-1.5 right-1.5 w-2.5 h-2.5 bg-red-600 rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse"></span>
+          </button>
+
+          <div id="notificationMenu" class="hidden absolute right-0 mt-2 w-80 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl z-50 p-3 fade-enter">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700">
+              <span class="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">System Alerts</span>
+              <span class="text-[10px] font-semibold text-red-600 dark:text-red-400 cursor-pointer hover:underline" onclick="markAllNotificationsRead()">Mark read</span>
+            </div>
+            <div class="space-y-2 mt-2 max-h-64 overflow-y-auto" id="notificationList"></div>
+          </div>
+        </div>
+
+        <!-- Logout -->
+        <a href="/logout" id="btnLogout"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-red-50 dark:hover:bg-red-950/50 text-slate-700 dark:text-slate-200 hover:text-red-700 dark:hover:text-red-300 border border-slate-200 dark:border-slate-700 text-xs font-bold rounded-xl transition-all">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          <span>Logout</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- ADMIN WORKSPACE                                                       -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div id="view-owner" class="space-y-6 fade-enter">
+
+      <!-- Key Executive KPIs -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+          <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Pending Counter Pickups</p>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span class="text-2xl font-black text-red-600 dark:text-red-400" id="kpiPendingPickups">0</span>
+            <span class="text-xs text-slate-400">QR Slips active</span>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+          <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Used Resale Intake Queue</p>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span class="text-2xl font-black text-amber-500 dark:text-amber-400" id="kpiIntakeQueue">0</span>
+            <span class="text-xs text-slate-400">Awaiting grade</span>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+          <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Stock Deficit Alerts</p>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span class="text-2xl font-black text-red-600 dark:text-red-400" id="kpiDeficits">0</span>
+            <span class="text-xs text-slate-400">Critical reorders</span>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+          <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Gross Ledger Turnover</p>
+          <div class="flex items-baseline gap-2 mt-1">
+            <span class="text-2xl font-black text-emerald-600 dark:text-emerald-400" id="kpiTurnover">BDT 0</span>
+            <span class="text-xs text-emerald-700 dark:text-emerald-300 font-semibold" id="kpiFees">+10% fee</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Owner Sub-Navigation Tabs -->
+      <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-700 pb-2">
+        <button onclick="switchAdminTab('forecast')" id="tab-btn-forecast" 
+                class="px-4 py-2 text-xs font-bold rounded-xl bg-slate-900 dark:bg-red-600 text-white shadow-sm transition-all">
+          FR-13 Demand Forecasting Engine
+        </button>
+        <button onclick="switchAdminTab('intake')" id="tab-btn-intake" 
+                class="px-4 py-2 text-xs font-bold rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-1.5">
+          <span>FR-14 Used-Book Intake Desk</span>
+          <span id="intakeTabCount" class="px-1.5 py-0.2 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300 rounded-full text-[10px] font-bold">(0)</span>
+        </button>
+        <button onclick="switchAdminTab('pos')" id="tab-btn-pos" 
+                class="px-4 py-2 text-xs font-bold rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+          FR-15 QR Pickup & Settlement Desk
+        </button>
+        <button onclick="switchAdminTab('ledger')" id="tab-btn-ledger" 
+                class="px-4 py-2 text-xs font-bold rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all">
+          Immutable Audit Ledger
+        </button>
+        <button onclick="switchAdminTab('academic')" id="tab-btn-academic" 
+                class="px-4 py-2 text-xs font-bold rounded-xl text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+          <span>Curriculums & Semesters</span>
+        </button>
+      </div>
+
+      <!-- Tab Content 1: Demand Forecasting Engine (FR-13) -->
+      <div id="admin-tab-forecast" class="space-y-4">
+        <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-700 pb-4">
+            <div>
+              <h3 class="font-bold text-base text-slate-900 dark:text-white">Procurement Demand Forecasting Model</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Formula: <code class="bg-slate-100 dark:bg-slate-700 px-1 py-0.5 rounded font-mono text-slate-700 dark:text-slate-300 font-semibold">Suggested Order = (Enrolment &times; Buy Rate + Buffer) - Available Used - Stock On Hand</code>
+              </p>
+            </div>
+            
+            <div class="flex items-center gap-4 bg-slate-50 dark:bg-slate-700/50 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600 text-xs">
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold text-slate-600 dark:text-slate-300">Model Buy Rate:</span>
+                <input type="number" id="forecastBuyRateInput" step="0.05" min="0.1" max="1.0" value="0.65" onchange="updateForecastParams()" 
+                       class="w-16 px-1.5 py-0.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded font-bold text-red-700 dark:text-red-300 text-center">
+              </div>
+              <div class="h-6 w-px bg-slate-200 dark:bg-slate-600"></div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-semibold text-slate-600 dark:text-slate-300">Safety Buffer:</span>
+                <input type="number" id="forecastBufferInput" min="0" max="30" value="5" onchange="updateForecastParams()" 
+                       class="w-14 px-1.5 py-0.5 bg-white dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded font-bold text-red-700 dark:text-red-300 text-center">
+              </div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+              <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+                <tr>
+                  <th class="py-2.5 px-3">Module</th>
+                  <th class="py-2.5 px-3">Adopted Edition</th>
+                  <th class="py-2.5 px-3 text-center">Class Enrolment</th>
+                  <th class="py-2.5 px-3 text-center">New Stock (Held)</th>
+                  <th class="py-2.5 px-3 text-center">Used Stock Available</th>
+                  <th class="py-2.5 px-3 text-center bg-red-50/50 dark:bg-red-950/30 text-red-900 dark:text-red-300 font-extrabold">Forecasted Gross Demand</th>
+                  <th class="py-2.5 px-3 text-center bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300 font-extrabold">Suggested Purchase Order</th>
+                  <th class="py-2.5 px-3 text-right">Est. Reorder Cost</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-700" id="forecastTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-700 text-xs">
+            <span class="text-slate-500 dark:text-slate-400">Procurement values round up to whole book packages. Out-of-stock titles highlighted in red.</span>
+            <button onclick="exportWholesalePO()" 
+                    class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl shadow-sm transition-all flex items-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+              <span>Export Wholesale Purchase Order (.csv)</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Content 2: Used Book Physical Intake & Condition Grading (FR-14) -->
+      <div id="admin-tab-intake" class="space-y-4 hidden">
+        <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+          <div class="border-b border-slate-100 dark:border-slate-700 pb-3">
+            <h3 class="font-bold text-base text-slate-900 dark:text-white">Physical Used-Book Intake Counter</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Inspect dropped-off textbooks, verify physical condition grade, approve listing price, and publish to catalog in MySQL.</p>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+              <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+                <tr>
+                  <th class="py-2.5 px-3">Listing ID</th>
+                  <th class="py-2.5 px-3">Seller (Student)</th>
+                  <th class="py-2.5 px-3">Course & Edition</th>
+                  <th class="py-2.5 px-3">Declared Condition</th>
+                  <th class="py-2.5 px-3">Asking Payout</th>
+                  <th class="py-2.5 px-3">Verified Physical Grade</th>
+                  <th class="py-2.5 px-3">Approved Price</th>
+                  <th class="py-2.5 px-3 text-right">Intake Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-700" id="intakeTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Content 3: QR Pickup Desk & Settlement (FR-15) -->
+      <div id="admin-tab-pos" class="space-y-4 hidden">
+        <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4 max-w-2xl">
+          <div class="border-b border-slate-100 dark:border-slate-700 pb-3">
+            <h3 class="font-bold text-base text-slate-900 dark:text-white">QR Code Pickup Pass Scanner</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Scan or enter a student's QR token to verify reservation, collect cash settlement if unpaid, and decrement MySQL stock.</p>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">Enter / Scan Cryptographic Token</label>
+              <div class="flex items-center gap-2">
+                <input type="text" id="posTokenInput" placeholder="e.g. oGoqycNl5zbLiPk9oCswKEZC7AelYNvJ" 
+                       class="flex-1 font-mono text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2.5 text-slate-800 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-700 focus:outline-none focus:border-red-500">
+                <button onclick="verifyPickupToken()" class="px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all">
+                  Scan & Verify
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1" id="posQuickFillContainer">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">Quick Test Pass:</span>
+              <button onclick="fillPosToken('oGoqycNl5zbLiPk9oCswKEZC7AelYNvJ')" class="text-xs font-mono font-semibold text-red-600 dark:text-red-400 hover:underline">
+                [Reservation #1: Cash Due BDT 3,450]
+              </button>
+              <button onclick="fillPosToken('i1Hf9yiN_THXEYhhM8wdeP5tf9rTLUh9')" class="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+                [Reservation #2: Prepaid bKash]
+              </button>
+            </div>
+          </div>
+
+          <div id="posResultBox" class="hidden p-4 rounded-xl border transition-all fade-enter"></div>
+        </div>
+      </div>
+
+      <!-- Tab Content 4: Immutable Transaction & Audit Ledger -->
+      <div id="admin-tab-ledger" class="space-y-4 hidden">
+        <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+          <div class="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center justify-between">
+            <div>
+              <h3 class="font-bold text-base text-slate-900 dark:text-white">Immutable Financial Audit Ledger</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Append-only MySQL ledger protected by database triggers against UPDATE/DELETE.</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-600">Append-Only</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+              <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+                <tr>
+                  <th class="py-2.5 px-3">Txn ID</th>
+                  <th class="py-2.5 px-3">Reference</th>
+                  <th class="py-2.5 px-3">Method</th>
+                  <th class="py-2.5 px-3">Amount</th>
+                  <th class="py-2.5 px-3">Details</th>
+                  <th class="py-2.5 px-3">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-700" id="ledgerTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Content 5: Curriculum & Semesters Management -->
+      <div id="admin-tab-academic" class="space-y-6 hidden">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- Card 1: Set Semesters -->
+          <div class="lg:col-span-1 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 dark:border-slate-700 pb-3">
+              <h4 class="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <svg class="w-4 h-4 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span>Academic Semesters Setting</span>
+              </h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Configure how many semesters are supported by the university.</p>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Total Semesters Count (1–12)</label>
+                <div class="flex items-center gap-2">
+                  <input type="number" id="adminTotalSemestersInput" min="1" max="12" value="9" 
+                         class="w-full text-xs font-bold bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-red-500">
+                  <button onclick="saveSemesterConfig()" 
+                          class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-sm whitespace-nowrap transition-all">
+                    Save Count
+                  </button>
+                </div>
+              </div>
+
+              <div class="p-3 bg-red-50 dark:bg-red-950/40 rounded-xl border border-red-100 dark:border-red-900/60 text-[11px] text-red-800 dark:text-red-300 space-y-1">
+                <p class="font-bold">Live System Dynamic Updating:</p>
+                <p>Persists directly to MySQL and dynamically updates the semester filter pills (Sem 1 .. Sem N) on the Student Portal.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Add New Curriculum / Degree Programme -->
+          <div class="lg:col-span-2 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+            <div class="border-b border-slate-100 dark:border-slate-700 pb-3">
+              <h4 class="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
+                <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
+                <span>Add Curriculum / Degree Program</span>
+              </h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Register new university degree programs in MySQL.</p>
+            </div>
+
+            <form id="adminAddProgramForm" onsubmit="handleAdminAddProgram(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Curriculum Code</label>
+                <input type="text" id="adminNewProgCode" required placeholder="e.g. BSE, BENG" 
+                       class="w-full text-xs font-mono font-bold uppercase bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-red-500">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Full Curriculum Name</label>
+                <input type="text" id="adminNewProgName" required placeholder="e.g. BSc (Hons) Software Engineering" 
+                       class="w-full text-xs font-medium bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-red-500">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Forecast Buy Rate</label>
+                <input type="number" id="adminNewProgBuyRate" step="0.05" min="0.1" max="1.0" value="0.65" required 
+                       class="w-full text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-red-500">
+              </div>
+
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Safety Reorder Buffer</label>
+                <input type="number" id="adminNewProgBuffer" min="0" max="30" value="5" required 
+                       class="w-full text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-2 text-slate-900 dark:text-white focus:outline-none focus:border-red-500">
+              </div>
+
+              <div class="sm:col-span-2 pt-1 flex justify-end">
+                <button type="submit" 
+                        class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                  <span>Register Curriculum</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Active Curriculums Table -->
+        <div class="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-3">
+            <div>
+              <h4 class="font-bold text-sm text-slate-900 dark:text-white">Active Registered Curriculums & Degree Programs</h4>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Available across student Program Filter and faculty course adoption.</p>
+            </div>
+            <span class="text-xs font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/40 px-2.5 py-1 rounded-full border border-red-200 dark:border-red-800">UCSI Accredited</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
+              <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
+                <tr>
+                  <th class="py-2.5 px-3">Code</th>
+                  <th class="py-2.5 px-3">Curriculum / Program Title</th>
+                  <th class="py-2.5 px-3 text-center">Modules Count</th>
+                  <th class="py-2.5 px-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 dark:divide-slate-700" id="adminCurriculumTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <div id="toastContainer" class="fixed bottom-5 right-5 z-50 space-y-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- Bottom Academic Context & Admin Reset Footer                          -->
+  <!-- ===================================================================== -->
+  <footer class="mt-auto border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 py-4 text-xs text-slate-500 dark:text-slate-400 transition-colors">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-slate-700 dark:text-slate-200">CampusPages</span>
+        <span>&bull; UCSI University Bangladesh Campus Course Book Logistics</span>
+      </div>
+      <div class="flex items-center gap-4">
+        <span>Team: Sharhee, Amaan, Eusha</span>
+        <button onclick="resetDemoData()" class="text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-all font-semibold" title="Reset MySQL database back to clean seed">
+          Reset Demo Data
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Scripts -->
+  <script src="/js/data.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
