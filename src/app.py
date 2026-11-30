@@ -266,8 +266,11 @@ def fetch_mysql_state(user_id=None, role="student"):
         conn.close()
 
 
+WEBSITE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "website"))
+
+
 def create_app():
-    app = Flask(__name__)
+    app = Flask(__name__, template_folder=WEBSITE_DIR)
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "campuspages-dev-secret-key-2026")
 
     # Register Modular Blueprints
@@ -296,7 +299,7 @@ def create_app():
 
     @app.route("/css/<path:filename>")
     def serve_css(filename):
-        return send_from_directory(os.path.join(app.root_path, "static", "css"), filename)
+        return send_from_directory(os.path.join(WEBSITE_DIR, "css"), filename)
 
     @app.route("/js/data.js")
     @login_required
@@ -342,7 +345,7 @@ window.CampusPagesStore = new StateManager();
 
     @app.route("/js/<path:filename>")
     def serve_js(filename):
-        return send_from_directory(os.path.join(app.root_path, "static", "js"), filename)
+        return send_from_directory(os.path.join(WEBSITE_DIR, "js"), filename)
 
     @app.route("/api/state")
     @login_required
