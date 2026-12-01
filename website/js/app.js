@@ -20,6 +20,16 @@ async function refreshFromServer() {
   await store.refresh();
 }
 
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // =====================================================================
 // Dark Mode Management (UI preference only)
 // =====================================================================
@@ -193,6 +203,7 @@ function filterSemester(sem) {
   renderSemesterPills();
   renderStudentCatalog();
   renderBundleHero();
+  renderRecommendations();
 }
 
 function handleProgrammeChange() {
@@ -202,6 +213,7 @@ function handleProgrammeChange() {
   state.activeProgrammeId = parseInt(select.value, 10);
   renderStudentCatalog();
   renderBundleHero();
+  renderRecommendations();
 }
 
 function handleCourseFilterSearch() {
@@ -259,10 +271,13 @@ function renderSellBookSelect() {
   if (!select) return;
 
   select.innerHTML = '';
+  const seenEditionIds = new Set();
   state.books.forEach((b) => {
+    if (seenEditionIds.has(b.id)) return;
+    seenEditionIds.add(b.id);
     const opt = document.createElement('option');
     opt.value = b.id;
-    opt.innerText = `${b.courseCode} - ${b.title} (Sem ${b.semester})`;
+    opt.innerText = `${b.courseCode} - ${b.title} (${b.edition}, Sem ${b.semester})`;
     select.appendChild(opt);
   });
 }
@@ -336,7 +351,7 @@ function renderStudentCatalog() {
   const countBadge = document.getElementById('catalogBookCount');
   if (countBadge) {
     if (courseQuery) {
-      countBadge.innerHTML = `Showing <strong>${filteredBooks.length}</strong> book${filteredBooks.length === 1 ? '' : 's'} for course "<strong>${courseFilterSearch.value.trim()}</strong>"`;
+      countBadge.innerHTML = `Showing <strong>${filteredBooks.length}</strong> book${filteredBooks.length === 1 ? '' : 's'} for course "<strong>${escapeHtml(courseFilterSearch.value.trim())}</strong>"`;
     } else {
       countBadge.innerText = `Showing ${filteredBooks.length} syllabus ${filteredBooks.length === 1 ? 'title' : 'titles'}`;
     }
@@ -350,7 +365,7 @@ function renderStudentCatalog() {
         </div>
         <h4 class="font-bold text-slate-800 dark:text-white text-base">No Books Found for this Course</h4>
         <p class="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-          ${courseQuery ? `No textbook registered under course code or name matching "<strong>${courseFilterSearch.value.trim()}</strong>".` : 'No course books match the selected program or search filter. Try choosing "All" or another semester.'}
+          ${courseQuery ? `No textbook registered under course code or name matching "<strong>${escapeHtml(courseFilterSearch.value.trim())}</strong>".` : 'No course books match the selected program or search filter. Try choosing "All" or another semester.'}
         </p>
         <button onclick="resetFilters()" class="px-4 py-2 bg-red-50 dark:bg-slate-700 hover:bg-red-100 dark:hover:bg-slate-600 text-red-700 dark:text-red-300 font-bold text-xs rounded-xl transition-all">Clear Filters & Show All</button>
       </div>
@@ -373,9 +388,10 @@ function renderStudentCatalog() {
     card.innerHTML = `
       <div class="space-y-3">
         <div class="flex items-center justify-between text-xs">
-          <div class="flex items-center gap-2">
-            <span class="font-mono font-bold px-2 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-md border border-slate-200 dark:border-slate-600">${book.courseCode}</span>
+          <div class="flex items-center gap-1.5">
+            <span class="font-mono font-bold px-2 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded-md border border-slate-200 dark:border-slate-600">${escapeHtml(book.courseCode)}</span>
             <span class="text-[10px] font-semibold text-slate-400 dark:text-slate-500">Sem ${book.semester}</span>
+            ${book.credits ? `<span class="px-1.5 py-0.5 rounded bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 text-[10px] font-bold">${book.credits} Cr</span>` : ''}
           </div>
           ${
             isOutOfStock
@@ -387,10 +403,10 @@ function renderStudentCatalog() {
         </div>
 
         <div>
-          <h4 class="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">${book.title}</h4>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${book.author} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${book.edition}</span></p>
+          <h4 class="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">${escapeHtml(book.title)}</h4>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(book.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span></p>
           <div class="flex items-center gap-2 mt-1">
-            <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">ISBN: ${book.isbn || 'N/A'}</span>
+            <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
             <span class="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">&check; Syllabus Mandated</span>
           </div>
         </div>
@@ -489,6 +505,65 @@ function resetFilters() {
 }
 
 // =====================================================================
+// Student View: Cohort Recommendations (FR-10)
+// =====================================================================
+async function renderRecommendations() {
+  const grid = document.getElementById('recommendationsGrid');
+  if (!grid) return;
+
+  const state = getState();
+  const progSelect = document.getElementById('studentProgrammeSelect');
+  const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
+  const sem = state.activeSemester === 'all' ? '' : state.activeSemester;
+
+  try {
+    const url = `/api/catalogue/recommendations?programme_id=${encodeURIComponent(progId)}${sem ? `&semester=${encodeURIComponent(sem)}` : ''}`;
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    const recs = data.recommendations || [];
+
+    grid.innerHTML = '';
+    if (recs.length === 0) {
+      grid.innerHTML = '<div class="col-span-full text-xs text-slate-400 italic py-4">No cohort recommendations available yet for this selection.</div>';
+      return;
+    }
+
+    recs.slice(0, 6).forEach((rec) => {
+      const available = Math.max(0, Number(rec.qtyAvailable || 0));
+      const isOos = available <= 0;
+      const badgeLabel = rec.source === 'co_reserved'
+        ? `Co-Reserved (${rec.reserveCount || 1}x)`
+        : 'Cohort Popular';
+
+      const card = document.createElement('div');
+      card.className = 'bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 shadow-sm flex flex-col justify-between gap-3';
+      card.innerHTML = `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[10px]">
+            <span class="font-mono font-bold px-2 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded">${escapeHtml(rec.courseCode)}</span>
+            <span class="px-2 py-0.5 rounded-full font-bold bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">${escapeHtml(badgeLabel)}</span>
+          </div>
+          <h4 class="font-bold text-slate-900 dark:text-white text-xs leading-snug line-clamp-2">${escapeHtml(rec.title)}</h4>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(rec.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(rec.edition)}</span></p>
+        </div>
+        <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700">
+          <span class="text-xs font-black text-slate-900 dark:text-white">BDT ${Number(rec.newPrice).toLocaleString()}</span>
+          ${
+            isOos
+              ? `<button onclick="openWaitlistModal(${rec.id})" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold rounded-xl transition-all">Waitlist</button>`
+              : `<button onclick="openReserveModal(${rec.id})" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold rounded-xl transition-all">Reserve</button>`
+          }
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  } catch (err) {
+    console.warn('Could not load recommendations:', err);
+  }
+}
+
+// =====================================================================
 // Reservation Modal & Checkout Engine (FR-03, FR-06, FR-07, FR-08)
 // =====================================================================
 let activeReserveConfig = null;
@@ -511,6 +586,7 @@ function openReserveModal(bookId) {
   const price = isUsed ? usedListing.approvedPrice : book.newPrice;
 
   activeReserveConfig = {
+    mode: 'single',
     bookId: book.id,
     isUsed: isUsed,
     usedListingId: usedListing ? usedListing.id : null,
@@ -529,20 +605,63 @@ function openReserveModal(bookId) {
   openModal('modalCheckout');
 }
 
+function reserveBundle() {
+  const state = getState();
+  const progSelect = document.getElementById('studentProgrammeSelect');
+  const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
+  const prog = state.programmes.find((p) => p.id === progId) || { code: 'BCS' };
+  const sem = state.activeSemester === 'all' ? 4 : state.activeSemester;
+
+  const bundleBooks = state.books.filter(
+    (b) => b.programmeId === progId && b.semester === sem
+  );
+  if (bundleBooks.length === 0) {
+    showToast('Empty Bundle', 'No required course books found for this semester.');
+    return;
+  }
+
+  const totalPrice = bundleBooks.reduce((sum, b) => sum + b.newPrice, 0);
+
+  activeReserveConfig = {
+    mode: 'bundle',
+    programmeId: progId,
+    semester: sem,
+    title: `${prog.code} Semester ${sem} Course Bundle`,
+    courseCount: bundleBooks.length,
+    price: totalPrice
+  };
+
+  document.getElementById('checkoutBookTitle').innerText = `${prog.code} Semester ${sem} Bundle (${bundleBooks.length} Books)`;
+  document.getElementById('checkoutBookMeta').innerText = bundleBooks.map((b) => b.courseCode).join(', ');
+  document.getElementById('checkoutPriceDisplay').innerText = `BDT ${totalPrice.toLocaleString()}`;
+
+  openModal('modalCheckout');
+}
+
 async function confirmCheckout() {
   if (!activeReserveConfig) return;
   const paymentMethod = document.querySelector('input[name="checkout_payment"]:checked').value;
 
-  try {
-    const res = await fetch('/api/book/reserve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+  const isBundle = activeReserveConfig.mode === 'bundle';
+  const endpoint = isBundle ? '/api/bundle/reserve' : '/api/book/reserve';
+  const payload = isBundle
+    ? {
+        programme_id: activeReserveConfig.programmeId,
+        semester: activeReserveConfig.semester,
+        payment_method: paymentMethod
+      }
+    : {
         edition_id: activeReserveConfig.bookId,
         is_used: activeReserveConfig.isUsed,
         listing_id: activeReserveConfig.usedListingId,
         payment_method: paymentMethod
-      })
+      };
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
     });
     const data = await res.json();
     if (!res.ok || !data.success) {
@@ -553,59 +672,26 @@ async function confirmCheckout() {
     await refreshFromServer();
     closeModal('modalCheckout');
     renderStudentCatalog();
+    renderBundleHero();
+    renderRecommendations();
     renderNotifications();
 
     const freshRes = getState().reservations.find((r) => r.numericId === data.reservation.numericId) || {
       ...data.reservation,
-      items: [{
-        title: activeReserveConfig.title,
-        isUsed: activeReserveConfig.isUsed,
-        price: activeReserveConfig.price
-      }]
+      items: isBundle
+        ? (data.reservation.items || [])
+        : [{
+            title: activeReserveConfig.title,
+            isUsed: activeReserveConfig.isUsed,
+            price: activeReserveConfig.price
+          }]
     };
     freshRes.qrSvg = data.reservation.qrSvg;
 
     displayPickupPass(freshRes);
-    showToast('Reservation Saved!', `Slip ${freshRes.id} persisted to MySQL.`);
+    showToast(isBundle ? 'Semester Bundle Reserved!' : 'Reservation Saved!', `Slip ${freshRes.id} persisted to MySQL.`);
   } catch (err) {
     showToast('Network Error', 'Failed to reach server for reservation.');
-  }
-}
-
-async function reserveBundle() {
-  const state = getState();
-  const progSelect = document.getElementById('studentProgrammeSelect');
-  const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
-  const sem = state.activeSemester === 'all' ? 4 : state.activeSemester;
-
-  try {
-    const res = await fetch('/api/bundle/reserve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        programme_id: progId,
-        semester: sem,
-        payment_method: 'cash'
-      })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      showToast('Bundle Unavailable', data.error || 'Could not reserve semester bundle.');
-      return;
-    }
-
-    await refreshFromServer();
-    renderStudentCatalog();
-    renderBundleHero();
-    renderNotifications();
-
-    const freshRes = getState().reservations.find((r) => r.numericId === data.reservation.numericId) || data.reservation;
-    freshRes.qrSvg = data.reservation.qrSvg;
-
-    displayPickupPass(freshRes);
-    showToast('Semester Bundle Reserved!', `Order ${freshRes.id} saved to MySQL.`);
-  } catch (err) {
-    showToast('Network Error', 'Failed to connect to reservation server.');
   }
 }
 
@@ -881,14 +967,52 @@ async function handleSellSubmit(e) {
     }
 
     await refreshFromServer();
-    closeModal('modalSellBook');
     e.target.reset();
     handleSellPriceChange();
+    renderMySellListings();
     renderNotifications();
     showToast('Book Submitted for Intake', 'Saved to MySQL. Drop off textbook at Level 3 counter for grading.');
   } catch (err) {
     showToast('Network Error', 'Unable to submit listing.');
   }
+}
+
+function renderMySellListings() {
+  const container = document.getElementById('mySellListingsContainer');
+  if (!container) return;
+
+  const state = getState();
+  const currentUserId = state.currentUser && state.currentUser.userId;
+  const myListings = state.usedListings.filter((ul) => ul.sellerId === currentUserId);
+
+  if (myListings.length === 0) {
+    container.innerHTML = '<p class="text-[11px] text-slate-400 italic py-2">You have not submitted any used books for resale yet.</p>';
+    return;
+  }
+
+  container.innerHTML = myListings.map((ul) => {
+    const book = state.books.find((b) => b.id === ul.bookId) || { title: `Edition #${ul.bookId}`, courseCode: 'COURSE' };
+    const price = Number(ul.approvedPrice || ul.askingPrice || 0);
+    const expectedPayout = Math.round(price * 0.9);
+    const badgeClass =
+      ul.status === 'paid_out' || ul.status === 'sold'
+        ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+        : ul.status === 'available' || ul.status === 'reserved'
+        ? 'bg-red-100 dark:bg-red-950/60 text-red-800 dark:text-red-300'
+        : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300';
+
+    return `
+      <div class="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <p class="font-bold text-slate-900 dark:text-white truncate">${escapeHtml(book.title)}</p>
+          <p class="text-[10px] text-slate-500 dark:text-slate-400">
+            #LST-${ul.id} &bull; ${escapeHtml(book.courseCode)} &bull; Price: BDT ${price.toLocaleString()} &bull; Payout: <strong class="text-emerald-700 dark:text-emerald-400">BDT ${expectedPayout.toLocaleString()}</strong>
+          </p>
+        </div>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${badgeClass}">${escapeHtml(ul.status.replace('_', ' '))}</span>
+      </div>
+    `;
+  }).join('');
 }
 
 // =====================================================================
@@ -904,7 +1028,7 @@ function renderInstructorCourseSelect() {
     const prog = state.programmes.find((p) => p.id === c.programmeId) || { code: '' };
     const opt = document.createElement('option');
     opt.value = c.id;
-    opt.innerText = `${c.code} - ${c.title} (${prog.code} Sem ${c.semester})`;
+    opt.innerText = `${c.code} - ${c.title} (${prog.code} Sem ${c.semester} • ${c.credits || 3} Cr)`;
     select.appendChild(opt);
   });
 }
@@ -1003,7 +1127,7 @@ function lockSyllabusAlert(title) {
 // Store Owner / Admin Dashboard (FR-13, FR-14, FR-15, FR-17)
 // =====================================================================
 function switchAdminTab(tabName) {
-  ['forecast', 'intake', 'pos', 'ledger', 'academic'].forEach((t) => {
+  ['forecast', 'catalog', 'intake', 'pos', 'ledger', 'academic'].forEach((t) => {
     const btn = document.getElementById(`tab-btn-${t}`);
     const pane = document.getElementById(`admin-tab-${t}`);
     if (!btn || !pane) return;
@@ -1021,6 +1145,11 @@ function switchAdminTab(tabName) {
 
   if (tabName === 'academic') {
     renderCurriculumManagement();
+  } else if (tabName === 'catalog') {
+    renderCatalogManagement();
+  } else if (tabName === 'ledger') {
+    renderPendingPayouts();
+    renderLedgerTable();
   }
 }
 
@@ -1188,10 +1317,13 @@ function renderOwnerDashboard() {
 
   updateOwnerKPIs();
   renderForecastTable();
+  renderCatalogManagement();
   renderIntakeTable();
   renderPosQuickFill();
+  renderPendingPayouts();
   renderLedgerTable();
   renderCurriculumManagement();
+  renderAdminCharts();
 }
 
 function renderPosQuickFill() {
@@ -1245,14 +1377,288 @@ function updateOwnerKPIs() {
   const kpiDeficits = document.getElementById('kpiDeficits');
   if (kpiDeficits) kpiDeficits.innerText = deficitCount;
 
-  const grossTurnover = state.transactions
+  const grossIn = state.transactions
     .filter((t) => t.type === 'payment' || t.type === 'cash_settlement')
     .reduce((sum, t) => sum + t.amount, 0);
-  const platformFees = state.transactions.reduce((sum, t) => sum + (t.fee || 0), 0);
+  const refunds = state.transactions
+    .filter((t) => t.type === 'refund')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const netTurnover = Math.max(0, grossIn - refunds);
+  const platformFees = state.transactions
+    .filter((t) => t.type === 'commission')
+    .reduce((sum, t) => sum + t.amount, 0);
   const kpiTurnover = document.getElementById('kpiTurnover');
-  if (kpiTurnover) kpiTurnover.innerText = `BDT ${grossTurnover.toLocaleString()}`;
+  if (kpiTurnover) kpiTurnover.innerText = `BDT ${netTurnover.toLocaleString()}`;
   const kpiFees = document.getElementById('kpiFees');
-  if (kpiFees) kpiFees.innerText = `+BDT ${platformFees.toLocaleString()} fee`;
+  if (kpiFees) kpiFees.innerText = `+BDT ${platformFees.toLocaleString()} commission`;
+}
+
+// =====================================================================
+// FR-12: Stock & Catalog Management
+// =====================================================================
+function renderCatalogManagement() {
+  const state = getState();
+  const courseSelect = document.getElementById('catCourseId');
+  if (courseSelect) {
+    courseSelect.innerHTML = '<option value="">-- Optional: Link to Course --</option>';
+    state.courses.forEach((c) => {
+      const prog = state.programmes.find((p) => p.id === c.programmeId) || { code: '' };
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.innerText = `${c.code} - ${c.title} (${prog.code} Sem ${c.semester})`;
+      courseSelect.appendChild(opt);
+    });
+  }
+
+  const tbody = document.getElementById('catalogStockTableBody');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  const seenEditions = new Set();
+  state.books.forEach((b) => {
+    if (seenEditions.has(b.id)) return;
+    seenEditions.add(b.id);
+    const available = Math.max(0, b.qtyNew - b.qtyReserved);
+    const row = document.createElement('tr');
+    row.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all text-xs';
+    row.innerHTML = `
+      <td class="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">${escapeHtml(b.courseCode)}</td>
+      <td class="py-3 px-3">
+        <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(b.title)}</span>
+        <span class="block text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(b.edition)} &bull; ISBN: ${escapeHtml(b.isbn || 'N/A')}</span>
+      </td>
+      <td class="py-3 px-3 text-center font-bold">${b.qtyNew}</td>
+      <td class="py-3 px-3 text-center text-slate-500">${b.qtyReserved}</td>
+      <td class="py-3 px-3 text-center font-extrabold ${available <= 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}">${available}</td>
+      <td class="py-3 px-3 text-right font-mono font-bold">BDT ${Number(b.newPrice).toLocaleString()}</td>
+      <td class="py-3 px-3 text-right whitespace-nowrap">
+        <div class="inline-flex items-center gap-1.5">
+          <input type="number" id="restockQty_${b.id}" min="1" value="10"
+                 class="w-16 px-2 py-1 bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-lg text-xs font-bold text-center text-slate-900 dark:text-white">
+          <button onclick="restockEdition(${b.id})"
+                  class="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg text-xs transition-all">
+            + Restock
+          </button>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(row);
+  });
+}
+
+async function restockEdition(editionId) {
+  const qtyInput = document.getElementById(`restockQty_${editionId}`);
+  const addQty = qtyInput ? parseInt(qtyInput.value, 10) : 10;
+  if (isNaN(addQty) || addQty <= 0) {
+    showToast('Invalid Quantity', 'Enter a positive restock quantity.');
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/admin/catalog', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ edition_id: editionId, add_qty: addQty })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast('Restock Error', data.error || 'Could not update stock.');
+      return;
+    }
+
+    await refreshFromServer();
+    renderOwnerDashboard();
+    renderNotifications();
+    const wlMsg = data.waitlist_notified > 0 ? ` Notified ${data.waitlist_notified} waitlisted student(s)!` : '';
+    showToast('Stock Updated in MySQL', `${data.message}${wlMsg}`);
+  } catch (err) {
+    showToast('Network Error', 'Failed to update stock.');
+  }
+}
+
+async function handleAdminAddCatalogBook(e) {
+  e.preventDefault();
+  const title = document.getElementById('catTitle').value.trim();
+  const author = document.getElementById('catAuthor').value.trim();
+  const editionNo = document.getElementById('catEdition').value.trim();
+  const isbn = document.getElementById('catIsbn').value.trim();
+  const newPrice = parseFloat(document.getElementById('catPrice').value);
+  const qtyNew = parseInt(document.getElementById('catQty').value, 10);
+  const courseId = document.getElementById('catCourseId').value;
+
+  try {
+    const res = await fetch('/api/admin/catalog', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title,
+        author,
+        edition_no: editionNo,
+        isbn,
+        new_price: newPrice,
+        qty_new: qtyNew,
+        course_id: courseId ? parseInt(courseId, 10) : null
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast('Catalog Error', data.error || 'Could not add textbook.');
+      return;
+    }
+
+    await refreshFromServer();
+    e.target.reset();
+    document.getElementById('catPrice').value = '1800';
+    document.getElementById('catQty').value = '10';
+    renderOwnerDashboard();
+    showToast('Textbook Added to MySQL', data.message);
+  } catch (err) {
+    showToast('Network Error', 'Unable to add textbook.');
+  }
+}
+
+// =====================================================================
+// FR-17: Pending Seller Payouts
+// =====================================================================
+function renderPendingPayouts() {
+  const state = getState();
+  const tbody = document.getElementById('pendingPayoutsTableBody');
+  if (!tbody) return;
+
+  const soldListings = state.usedListings.filter((ul) => ul.status === 'sold');
+  tbody.innerHTML = '';
+
+  if (soldListings.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" class="text-center py-6 text-xs text-slate-400 dark:text-slate-500 italic">
+          No sold used books awaiting seller payout disbursement.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  soldListings.forEach((ul) => {
+    const book = state.books.find((b) => b.id === ul.bookId) || { title: `Edition #${ul.bookId}`, courseCode: 'CORE' };
+    const salePrice = Number(ul.approvedPrice || ul.askingPrice || 0);
+    const commission = Math.round(salePrice * 0.10 * 100) / 100;
+    const payout = Math.round(salePrice * 0.90 * 100) / 100;
+
+    const row = document.createElement('tr');
+    row.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all text-xs';
+    row.innerHTML = `
+      <td class="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">#LST-${String(ul.id).padStart(3, '0')}</td>
+      <td class="py-3 px-3">
+        <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(ul.sellerName)}</span>
+        <span class="block text-[10px] text-slate-400">${escapeHtml(ul.sellerStudentId)}</span>
+      </td>
+      <td class="py-3 px-3">
+        <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(book.title)}</span>
+        <span class="block text-[10px] text-slate-500">${escapeHtml(book.courseCode)}</span>
+      </td>
+      <td class="py-3 px-3 text-right font-semibold">BDT ${salePrice.toLocaleString()}</td>
+      <td class="py-3 px-3 text-right text-amber-700 dark:text-amber-300 font-semibold">BDT ${commission.toLocaleString()}</td>
+      <td class="py-3 px-3 text-right font-black text-emerald-700 dark:text-emerald-400">BDT ${payout.toLocaleString()}</td>
+      <td class="py-3 px-3 text-right">
+        <button onclick="disbursePayout(${ul.id})"
+                class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-sm transition-all">
+          Disburse Payout
+        </button>
+      </td>
+    `;
+    tbody.appendChild(row);
+  });
+}
+
+async function disbursePayout(listingId) {
+  try {
+    const res = await fetch('/api/admin/payout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ listing_id: listingId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast('Payout Error', data.error || 'Could not disburse payout.');
+      return;
+    }
+
+    await refreshFromServer();
+    renderOwnerDashboard();
+    renderNotifications();
+    showToast('Payout Disbursed', `BDT ${Number(data.payout_amount).toLocaleString()} paid out and logged to MySQL ledger.`);
+  } catch (err) {
+    showToast('Network Error', 'Failed to disburse payout.');
+  }
+}
+
+// =====================================================================
+// FR-16: Executive Analytics Charts (Chart.js)
+// =====================================================================
+let stockDemandChartInstance = null;
+let reservationStatusChartInstance = null;
+
+async function renderAdminCharts() {
+  const stockCanvas = document.getElementById('chartStockVsDemand');
+  const statusCanvas = document.getElementById('chartReservationsStatus');
+  if (!stockCanvas || !statusCanvas || typeof Chart === 'undefined') return;
+
+  try {
+    const res = await fetch('/api/admin/dashboard');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.success) return;
+
+    const items = (data.stockVsDemand || []).slice(0, 10);
+    const labels = items.map((i) => i.courseCode);
+    const availData = items.map((i) => i.qtyAvailable);
+    const demandData = items.map((i) => i.grossDemand);
+
+    if (stockDemandChartInstance) stockDemandChartInstance.destroy();
+    stockDemandChartInstance = new Chart(stockCanvas.getContext('2d'), {
+      type: 'bar',
+      data: {
+        labels: labels,
+        datasets: [
+          { label: 'Available Stock', data: availData, backgroundColor: '#10b981', borderRadius: 6 },
+          { label: 'Forecasted Demand', data: demandData, backgroundColor: '#dc2626', borderRadius: 6 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+      }
+    });
+
+    const statusCounts = data.reservationsByStatus || {};
+    if (reservationStatusChartInstance) reservationStatusChartInstance.destroy();
+    reservationStatusChartInstance = new Chart(statusCanvas.getContext('2d'), {
+      type: 'doughnut',
+      data: {
+        labels: ['Unpaid (Cash)', 'Prepaid', 'Completed', 'Cancelled'],
+        datasets: [{
+          data: [
+            statusCounts.unpaid_reserved || 0,
+            statusCounts.paid_reserved || 0,
+            statusCounts.completed || 0,
+            statusCounts.cancelled || 0
+          ],
+          backgroundColor: ['#f59e0b', '#10b981', '#dc2626', '#94a3b8'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }
+      }
+    });
+  } catch (err) {
+    console.warn('Could not render analytics charts:', err);
+  }
 }
 
 function renderForecastTable() {
@@ -1769,8 +2175,10 @@ window.addEventListener('DOMContentLoaded', () => {
     renderSemesterPills();
     renderCourseSearchDatalist();
     renderSellBookSelect();
+    renderMySellListings();
     renderStudentCatalog();
     renderBundleHero();
+    renderRecommendations();
   } else if (role === 'instructor') {
     renderInstructorCourseSelect();
     renderInstructorTable();
