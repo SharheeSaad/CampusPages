@@ -260,7 +260,7 @@ def fetch_mysql_state(user_id=None, role="student"):
             return {
                 "role": role,
                 "currentUser": current_user,
-                "activeSemester": current_user["currentSemester"] if role == "student" else 4,
+                "activeSemester": "all" if role == "student" else 4,
                 "totalSemesters": total_semesters,
                 "activeProgrammeId": current_user["programmeId"] if role == "student" else 1,
                 "forecastParams": {"buyRate": default_buy_rate, "buffer": default_buffer},

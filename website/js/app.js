@@ -181,7 +181,6 @@ function renderSemesterPills() {
 
   for (let s = 1; s <= total; s++) {
     const isActive = active === s;
-    const isCurrent = s === 4;
     html += `
       <button onclick="filterSemester(${s})" id="sem-pill-${s}" 
               class="px-2.5 py-1 rounded-lg transition-all text-xs ${
@@ -189,7 +188,7 @@ function renderSemesterPills() {
                   ? 'font-bold bg-white dark:bg-slate-700 text-red-700 dark:text-red-300 shadow-sm'
                   : 'font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
               }">
-        Sem ${s}${isCurrent ? ' (Current)' : ''}
+        Sem ${s}
       </button>
     `;
   }
@@ -287,7 +286,7 @@ function renderBundleHero() {
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
   const prog = state.programmes.find((p) => p.id === progId) || state.programmes[0] || { code: 'BCS', name: 'Computer Science' };
-  const sem = state.activeSemester === 'all' ? 4 : state.activeSemester;
+  const sem = state.activeSemester === 'all' ? ((state.currentUser && state.currentUser.currentSemester) || 4) : state.activeSemester;
 
   const bundleTitle = document.getElementById('bundleHeroTitle');
   const bundleModules = document.getElementById('bundleHeroModules');
@@ -610,7 +609,7 @@ function reserveBundle() {
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
   const prog = state.programmes.find((p) => p.id === progId) || { code: 'BCS' };
-  const sem = state.activeSemester === 'all' ? 4 : state.activeSemester;
+  const sem = state.activeSemester === 'all' ? ((state.currentUser && state.currentUser.currentSemester) || 4) : state.activeSemester;
 
   const bundleBooks = state.books.filter(
     (b) => b.programmeId === progId && b.semester === sem
