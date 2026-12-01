@@ -171,3 +171,108 @@ def get_bundle_info():
             })
     finally:
         conn.close()
+
+
+@catalogue_bp.route("/catalogue/recommendations", methods=["GET"])
+@catalogue_bp.route("/api/catalogue/recommendations", methods=["GET"])
+def get_recommendations():
+    """FR-10: Academic Cohort Recommendations ('Students Also Reserved') from reservation_items & cohort syllabi."""
+    programme_id = request.args.get("programme_id", type=int)
+    semester = request.args.get("semester", type=int)
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            # 1. Co-reserved / most reserved titles from reservation_items in the cohort
+            co_query = """
+                SELECT 
+                    e.edition_id AS id,
+                    b.title,
+                    b.author,
+                    e.edition_no AS edition,
+                    e.new_price AS newPrice,
+                    COALESCE(
+                        (SELECT c.course_code
+                         FROM course_books cb
+                         JOIN courses c ON cb.course_id = c.course_id
+                         WHERE cb.edition_id = e.edition_id
+                         LIMIT 1),
+                        'CORE'
+                    ) AS courseCode,
+                    COUNT(ri.item_id) AS reserveCount,
+                    (COALESCE(s.qty_new, 0) - COALESCE(s.qty_reserved, 0)) AS qtyAvailable
+                FROM reservation_items ri
+                JOIN reservations r ON ri.reservation_id = r.reservation_id
+                JOIN users u ON r.student_id = u.user_id
+                JOIN editions e ON ri.edition_id = e.edition_id
+                JOIN books b ON e.book_id = b.book_id
+                LEFT JOIN stock s ON e.edition_id = s.edition_id
+                WHERE r.status <> 'cancelled'
+            """
+            co_params = []
+            if programme_id:
+                co_query += " AND u.programme_id = %s"
+                co_params.append(programme_id)
+            co_query += """
+                GROUP BY e.edition_id, b.title, b.author, e.edition_no, e.new_price, s.qty_new, s.qty_reserved
+                ORDER BY reserveCount DESC, e.edition_id ASC
+                LIMIT 6;
+            """
+            cursor.execute(co_query, tuple(co_params))
+            co_reserved = cursor.fetchall()
+            for item in co_reserved:
+                item["newPrice"] = float(item["newPrice"])
+                item["reserveCount"] = int(item["reserveCount"])
+                item["source"] = "co_reserved"
+
+            # 2. Popular required titles in the same programme/semester cohort
+            pop_query = """
+                SELECT 
+                    e.edition_id AS id,
+                    b.title,
+                    b.author,
+                    e.edition_no AS edition,
+                    e.new_price AS newPrice,
+                    c.course_code AS courseCode,
+                    c.semester_no AS semester,
+                    cb.expected_enrolment AS enrolment,
+                    (COALESCE(s.qty_new, 0) - COALESCE(s.qty_reserved, 0)) AS qtyAvailable
+                FROM course_books cb
+                JOIN courses c ON cb.course_id = c.course_id
+                JOIN editions e ON cb.edition_id = e.edition_id
+                JOIN books b ON e.book_id = b.book_id
+                LEFT JOIN stock s ON e.edition_id = s.edition_id
+                WHERE cb.is_required = TRUE
+            """
+            pop_params = []
+            if programme_id:
+                pop_query += " AND c.programme_id = %s"
+                pop_params.append(programme_id)
+            if semester:
+                pop_query += " AND c.semester_no = %s"
+                pop_params.append(semester)
+            pop_query += " ORDER BY cb.expected_enrolment DESC, e.edition_id ASC LIMIT 6;"
+            cursor.execute(pop_query, tuple(pop_params))
+            cohort_popular = cursor.fetchall()
+            for item in cohort_popular:
+                item["newPrice"] = float(item["newPrice"])
+                item["enrolment"] = int(item["enrolment"])
+                item["source"] = "cohort_required"
+
+            # Merge deduplicated recommendations
+            seen_ids = set()
+            recommendations = []
+            for item in co_reserved + cohort_popular:
+                if item["id"] not in seen_ids:
+                    seen_ids.add(item["id"])
+                    recommendations.append(item)
+
+            return jsonify({
+                "success": True,
+                "count": len(recommendations),
+                "coReserved": co_reserved,
+                "cohortPopular": cohort_popular,
+                "recommendations": recommendations,
+            })
+    finally:
+        conn.close()
