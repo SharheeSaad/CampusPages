@@ -194,6 +194,7 @@ def get_recommendations():
                     b.title,
                     b.author,
                     e.edition_no AS edition,
+                    e.isbn,
                     e.new_price AS newPrice,
                     COALESCE(
                         (SELECT c.course_code
@@ -218,7 +219,7 @@ def get_recommendations():
                 co_query += " AND u.programme_id = %s"
                 co_params.append(programme_id)
             co_query += """
-                GROUP BY e.edition_id, b.title, b.author, e.edition_no, e.new_price, s.qty_new, s.qty_reserved
+                GROUP BY e.edition_id, b.title, b.author, e.edition_no, e.isbn, e.new_price, s.qty_new, s.qty_reserved
                 ORDER BY reserveCount DESC, e.edition_id ASC
                 LIMIT 6;
             """
@@ -236,6 +237,7 @@ def get_recommendations():
                     b.title,
                     b.author,
                     e.edition_no AS edition,
+                    e.isbn,
                     e.new_price AS newPrice,
                     c.course_code AS courseCode,
                     c.semester_no AS semester,
