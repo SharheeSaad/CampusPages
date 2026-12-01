@@ -261,6 +261,18 @@
 
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" id="studentBookGrid"></div>
       </section>
+
+      <!-- Cohort Recommendations (FR-10) -->
+      <section class="space-y-4 pt-2" id="recommendationsSection">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white tracking-tight">Recommended for Your Cohort</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Frequently co-reserved and popular required titles in your programme.</p>
+          </div>
+          <span class="text-[11px] font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 px-2.5 py-1 rounded-full border border-red-200 dark:border-red-800">FR-10 Cohort Picks</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="recommendationsGrid"></div>
+      </section>
     </div>
 
     {% elif current_role == 'instructor' %}
@@ -389,7 +401,7 @@
   {% if current_role == 'student' %}
   <!-- Modal 1: Student Resale Submission (FR-05) -->
   <div id="modalSellBook" class="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 hidden">
-    <div class="bg-white dark:bg-slate-800 max-w-md w-full rounded-3xl border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 fade-enter">
+    <div class="bg-white dark:bg-slate-800 max-w-lg w-full max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 fade-enter">
       <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-700 pb-3">
         <div>
           <h3 class="font-bold text-slate-900 dark:text-white text-base">List Textbook for Campus Resale</h3>
@@ -440,6 +452,15 @@
           <button type="submit" class="px-5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm transition-all">Submit for Inspection</button>
         </div>
       </form>
+
+      <!-- Student's Submitted Resale Listings -->
+      <div class="border-t border-slate-100 dark:border-slate-700 pt-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">My Submitted Resale Listings</h4>
+          <span class="text-[10px] text-slate-400">90% Seller Payout</span>
+        </div>
+        <div id="mySellListingsContainer" class="space-y-2 max-h-48 overflow-y-auto"></div>
+      </div>
     </div>
   </div>
 
