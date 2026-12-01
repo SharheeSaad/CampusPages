@@ -149,12 +149,26 @@
       btn.disabled = true;
       btn.classList.add('opacity-70');
 
+      if (window.location.protocol === 'file:') {
+        errText.innerText = 'Opened as a local file. Start the Flask server ("python run.py") and open http://127.0.0.1:5000 instead.';
+        errBox.classList.remove('hidden');
+        btn.disabled = false;
+        btn.classList.remove('opacity-70');
+        return;
+      }
+
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ login_id: loginId, password: password })
         });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          errText.innerText = `Authentication server error (HTTP ${res.status}). Check the Flask terminal for details.`;
+          errBox.classList.remove('hidden');
+          return;
+        }
         const data = await res.json();
         if (res.ok && data.success) {
           window.location.href = data.redirect_url || '/';
@@ -163,7 +177,7 @@
         errText.innerText = data.error || 'Invalid login credentials.';
         errBox.classList.remove('hidden');
       } catch (err) {
-        errText.innerText = 'Unable to reach authentication server.';
+        errText.innerText = 'Cannot connect to Flask server at http://127.0.0.1:5000. Make sure "python run.py" is running.';
         errBox.classList.remove('hidden');
       } finally {
         btn.disabled = false;
