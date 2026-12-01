@@ -1800,7 +1800,7 @@ import json
 from flask import Flask, render_template, send_from_directory, Response, jsonify, session, redirect, url_for
 from dotenv import load_dotenv
 from src.db import get_db_connection
-from src.routes.auth import auth_bp, login_required
+from src.routes.auth import auth_bp, login_required, sync_session_user
 from src.routes.catalogue import catalogue_bp
 from src.routes.reservations import reservations_bp
 from src.routes.instructor import instructor_bp
@@ -1863,11 +1863,14 @@ def fetch_mysql_state(user_id=None, role="student"):
                     COALESCE(s.qty_new, 0) AS qtyNew,
                     COALESCE(s.qty_reserved, 0) AS qtyReserved,
                     cb.expected_enrolment AS enrolment,
+                    COALESCE(fp.buy_rate, 0.650) AS buyRate,
+                    COALESCE(fp.buffer, 5) AS buffer,
                     cb.term,
                     COALESCE(u.full_name, 'Dr. Syllabus Instructor') AS confirmedBy,
                     CAST(cb.confirmed_at AS CHAR) AS confirmedAt
                 FROM course_books cb
                 JOIN courses c ON cb.course_id = c.course_id
+                LEFT JOIN forecast_params fp ON c.programme_id = fp.programme_id
                 JOIN editions e ON cb.edition_id = e.edition_id
                 JOIN books b ON e.book_id = b.book_id
                 LEFT JOIN stock s ON e.edition_id = s.edition_id
@@ -1877,6 +1880,43 @@ def fetch_mysql_state(user_id=None, role="student"):
             books = cursor.fetchall()
             for b in books:
                 b["newPrice"] = float(b["newPrice"])
+                b["buyRate"] = float(b["buyRate"])
+                b["buffer"] = int(b["buffer"])
+
+            # 3b. All Editions (including standalone editions not yet linked in course_books)
+            cursor.execute("""
+                SELECT
+                    e.edition_id AS id,
+                    b.title,
+                    b.author,
+                    e.edition_no AS edition,
+                    e.isbn,
+                    e.new_price AS newPrice,
+                    COALESCE(s.qty_new, 0) AS qtyNew,
+                    COALESCE(s.qty_reserved, 0) AS qtyReserved,
+                    COALESCE((
+                        SELECT GROUP_CONCAT(DISTINCT c.course_code ORDER BY c.course_code SEPARATOR ', ')
+                        FROM course_books cb
+                        JOIN courses c ON cb.course_id = c.course_id
+                        WHERE cb.edition_id = e.edition_id
+                    ), 'Unlinked / Standalone') AS courseCode,
+                    (
+                        SELECT c.programme_id
+                        FROM course_books cb
+                        JOIN courses c ON cb.course_id = c.course_id
+                        WHERE cb.edition_id = e.edition_id
+                        LIMIT 1
+                    ) AS programmeId
+                FROM editions e
+                JOIN books b ON e.book_id = b.book_id
+                LEFT JOIN stock s ON e.edition_id = s.edition_id
+                ORDER BY e.edition_id ASC;
+            """)
+            all_editions = cursor.fetchall()
+            for ed in all_editions:
+                ed["newPrice"] = float(ed["newPrice"])
+                ed["qtyNew"] = int(ed["qtyNew"])
+                ed["qtyReserved"] = int(ed["qtyReserved"])
 
             # 4. Used Listings
             cursor.execute("""
@@ -2064,6 +2104,7 @@ def fetch_mysql_state(user_id=None, role="student"):
                 "programmes": programmes,
                 "courses": courses,
                 "books": books,
+                "allEditions": all_editions,
                 "usedListings": used_listings,
                 "reservations": reservations,
                 "waitlist": waitlist,
@@ -2092,7 +2133,7 @@ def create_app():
     @app.route("/")
     @app.route("/portal")
     def index():
-        if not session.get("user_id"):
+        if not session.get("user_id") or not sync_session_user():
             return redirect(url_for("auth.login_page"))
         if session.get("role") == "owner":
             return redirect(url_for("admin_page"))
@@ -2100,7 +2141,7 @@ def create_app():
 
     @app.route("/admin")
     def admin_page():
-        if not session.get("user_id"):
+        if not session.get("user_id") or not sync_session_user():
             return redirect(url_for("auth.login_page"))
         if session.get("role") != "owner":
             return redirect(url_for("index"))
@@ -2195,12 +2236,17 @@ def get_db_connection(use_db=True):
 
 def init_database():
     """Executes database/schema.sql and database/seed.sql into MySQL."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    db_dir = os.path.abspath(os.path.join(base_dir, "..", "database"))
+    schema_path = os.path.join(db_dir, "schema.sql")
+    seed_path = os.path.join(db_dir, "seed.sql")
+
     conn = get_db_connection(use_db=False)
     try:
         with conn.cursor() as cursor:
-            with open("database/schema.sql", "r", encoding="utf-8") as f:
+            with open(schema_path, "r", encoding="utf-8") as f:
                 cursor.execute(f.read())
-            with open("database/seed.sql", "r", encoding="utf-8") as f:
+            with open(seed_path, "r", encoding="utf-8") as f:
                 cursor.execute(f.read())
         conn.commit()
         print("[OK] schema.sql and seed.sql executed successfully!")
@@ -2230,6 +2276,7 @@ if __name__ == "__main__":
 # CampusPages route blueprints
 
 ==================== FILE: src\routes\admin.py ====================
+import math
 from flask import Blueprint, request, jsonify, session
 from src.db import get_db_connection, init_database
 from src.routes.auth import role_required, _set_user_session
@@ -2277,7 +2324,7 @@ def get_forecast():
                 buffer = int(r["buffer"])
                 qty_new = int(r["qtyNew"])
                 used_avail = int(r["usedAvailable"])
-                gross_demand = int((enrolment * buy_rate + buffer) + 0.9999)
+                gross_demand = math.ceil(round(enrolment * buy_rate + buffer, 6))
                 suggested_order = max(0, gross_demand - used_avail - qty_new)
                 forecast.append({
                     **r,
@@ -2823,6 +2870,12 @@ def manage_catalog():
             if new_price <= 0 or qty_new < 0:
                 return jsonify({"success": False, "error": "new_price must be > 0 and qty_new >= 0."}), 400
 
+            if isbn:
+                cursor.execute("SELECT edition_id FROM editions WHERE isbn = %s;", (isbn,))
+                if cursor.fetchone():
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"An edition with ISBN '{isbn}' already exists."}), 409
+
             cursor.execute("SELECT book_id FROM books WHERE title = %s AND author = %s;", (title, author))
             book_row = cursor.fetchone()
             if book_row:
@@ -2845,7 +2898,11 @@ def manage_catalog():
                 expected_enrolment = int(data.get("expected_enrolment", 40))
                 cursor.execute("""
                     INSERT INTO course_books (course_id, edition_id, term, expected_enrolment, is_required, confirmed_by)
-                    VALUES (%s, %s, %s, %s, TRUE, %s);
+                    VALUES (%s, %s, %s, %s, TRUE, %s)
+                    ON DUPLICATE KEY UPDATE
+                        expected_enrolment = VALUES(expected_enrolment),
+                        confirmed_by = VALUES(confirmed_by),
+                        confirmed_at = CURRENT_TIMESTAMP;
                 """, (int(course_id), new_edition_id, term, expected_enrolment, session["user_id"]))
 
             conn.commit()
@@ -2902,7 +2959,7 @@ def get_admin_dashboard():
                 enrolment = int(r["enrolment"])
                 buy_rate = float(r["buyRate"])
                 buffer = int(r["buffer"])
-                gross_demand = int((enrolment * buy_rate + buffer) + 0.9999)
+                gross_demand = math.ceil(round(enrolment * buy_rate + buffer, 6))
                 suggested_order = max(0, gross_demand - used_avail - qty_new)
                 stock_vs_demand.append({
                     "edition_id": r["edition_id"],
@@ -2961,10 +3018,87 @@ STUDENT_ID_RE = re.compile(r"^170\d{1,7}$")
 FACULTY_ID_RE = re.compile(r"^180\d{1,7}$")
 
 
+def sync_session_user():
+    """
+    Verifies that session['user_id'] still exists in MySQL users table.
+    If DB was reset (e.g. init_database()), re-links by login_id or re-provisions
+    valid 170... student / 180... faculty accounts so FK constraints never fail.
+    """
+    user_id = session.get("user_id")
+    login_id = (session.get("login_id") or "").strip()
+    if not user_id or not login_id:
+        session.clear()
+        return False
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT user_id, login_id, email, full_name, role, student_no, programme_id, current_semester
+                FROM users
+                WHERE user_id = %s AND login_id = %s;
+            """, (user_id, login_id))
+            user = cursor.fetchone()
+            if user:
+                return True
+
+            # Fallback 1: look up by login_id (user_id may have changed after DB reseed)
+            cursor.execute("""
+                SELECT user_id, login_id, email, full_name, role, student_no, programme_id, current_semester
+                FROM users
+                WHERE login_id = %s;
+            """, (login_id,))
+            user = cursor.fetchone()
+            if user:
+                _set_user_session(user)
+                return True
+
+            # Fallback 2: auto-reprovision valid 170... student or 180... faculty account
+            if STUDENT_ID_RE.fullmatch(login_id):
+                role = "student"
+                email = f"{login_id}@student.campuspages.test"
+                full_name = f"Student {login_id}"
+                student_no = login_id
+                programme_id = session.get("programme_id") or 1
+                current_semester = session.get("current_semester") or 4
+            elif FACULTY_ID_RE.fullmatch(login_id):
+                role = "instructor"
+                email = f"{login_id}@faculty.campuspages.test"
+                full_name = f"Faculty {login_id}"
+                student_no = None
+                programme_id = None
+                current_semester = None
+            else:
+                session.clear()
+                return False
+
+            password_hash = generate_password_hash("123", method="scrypt")
+            cursor.execute("""
+                INSERT INTO users (login_id, email, password_hash, full_name, role, student_no, programme_id, current_semester)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+            """, (login_id, email, password_hash, full_name, role, student_no, programme_id, current_semester))
+            new_user_id = cursor.lastrowid
+            conn.commit()
+
+            _set_user_session({
+                "user_id": new_user_id,
+                "login_id": login_id,
+                "email": email,
+                "full_name": full_name,
+                "role": role,
+                "student_no": student_no,
+                "programme_id": programme_id,
+                "current_semester": current_semester,
+            })
+            return True
+    finally:
+        conn.close()
+
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if not session.get("user_id"):
+        if not session.get("user_id") or not sync_session_user():
             return jsonify({"success": False, "error": "Authentication required. Please log in."}), 401
         return f(*args, **kwargs)
     return decorated_function
@@ -2974,7 +3108,7 @@ def role_required(*allowed_roles):
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
-            if not session.get("user_id"):
+            if not session.get("user_id") or not sync_session_user():
                 return jsonify({"success": False, "error": "Authentication required."}), 401
             role = session.get("role")
             if role not in allowed_roles:
@@ -3223,8 +3357,12 @@ def get_catalogue():
                 query += " AND c.programme_id = %s"
                 params.append(programme_id)
             if semester and semester != "all":
+                try:
+                    sem_int = int(semester)
+                except (TypeError, ValueError):
+                    return jsonify({"success": False, "error": "Invalid semester parameter."}), 400
                 query += " AND c.semester_no = %s"
-                params.append(int(semester))
+                params.append(sem_int)
 
             query += " ORDER BY c.semester_no ASC, c.course_code ASC;"
             cursor.execute(query, tuple(params))
@@ -3343,6 +3481,7 @@ def get_recommendations():
                     b.title,
                     b.author,
                     e.edition_no AS edition,
+                    e.isbn,
                     e.new_price AS newPrice,
                     COALESCE(
                         (SELECT c.course_code
@@ -3367,7 +3506,7 @@ def get_recommendations():
                 co_query += " AND u.programme_id = %s"
                 co_params.append(programme_id)
             co_query += """
-                GROUP BY e.edition_id, b.title, b.author, e.edition_no, e.new_price, s.qty_new, s.qty_reserved
+                GROUP BY e.edition_id, b.title, b.author, e.edition_no, e.isbn, e.new_price, s.qty_new, s.qty_reserved
                 ORDER BY reserveCount DESC, e.edition_id ASC
                 LIMIT 6;
             """
@@ -3385,6 +3524,7 @@ def get_recommendations():
                     b.title,
                     b.author,
                     e.edition_no AS edition,
+                    e.isbn,
                     e.new_price AS newPrice,
                     c.course_code AS courseCode,
                     c.semester_no AS semester,
@@ -3487,8 +3627,11 @@ def submit_booklist():
             # 2. Find or create edition (handle unique ISBN cleanly)
             edition_row = None
             if isbn:
-                cursor.execute("SELECT edition_id FROM editions WHERE isbn = %s;", (isbn,))
+                cursor.execute("SELECT edition_id, book_id FROM editions WHERE isbn = %s;", (isbn,))
                 edition_row = cursor.fetchone()
+                if edition_row and edition_row["book_id"] != book_id:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "ISBN already registered to another textbook."}), 409
             if not edition_row:
                 cursor.execute("SELECT edition_id FROM editions WHERE book_id = %s AND edition_no = %s;", (book_id, edition))
                 edition_row = cursor.fetchone()
@@ -3533,6 +3676,7 @@ def submit_booklist():
         conn.close()
 
 ==================== FILE: src\routes\reservations.py ====================
+import pymysql
 from flask import Blueprint, request, jsonify, session
 from src.db import get_db_connection
 from src.routes.auth import login_required, role_required
@@ -3552,8 +3696,11 @@ def reserve_bundle():
     Executes atomically in MySQL with stock reservation increments.
     """
     data = request.get_json(silent=True) or request.form.to_dict()
-    programme_id = int(data.get("programme_id") or session.get("programme_id") or 1)
-    semester = int(data.get("semester") or session.get("current_semester") or 4)
+    try:
+        programme_id = int(data.get("programme_id") or session.get("programme_id") or 1)
+        semester = int(data.get("semester") or session.get("current_semester") or 4)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid programme_id or semester."}), 400
     payment_method = (data.get("payment_method") or "cash").lower()
     student_id = session["user_id"]
 
@@ -3673,6 +3820,9 @@ def reserve_bundle():
             }
         }), 201
 
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": f"Reservation failed: {str(e)}"}), 500
@@ -3702,6 +3852,14 @@ def reserve_single_book():
 
     if not edition_id and not (is_used and listing_id):
         return jsonify({"success": False, "error": "Edition ID is required."}), 400
+
+    try:
+        if edition_id is not None and str(edition_id).strip() != "":
+            edition_id = int(edition_id)
+        if listing_id is not None and str(listing_id).strip() != "":
+            listing_id = int(listing_id)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid edition_id or listing_id."}), 400
 
     conn = get_db_connection()
     try:
@@ -3791,6 +3949,9 @@ def reserve_single_book():
                 "totalAmount": price
             }
         }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -3810,6 +3971,14 @@ def checkout_pay():
     if not reservation_id:
         return jsonify({"success": False, "error": "Reservation ID is required."}), 400
 
+    try:
+        reservation_id = int(reservation_id)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid reservation_id."}), 400
+
+    if payment_method not in ("bkash", "nagad"):
+        return jsonify({"success": False, "error": "Invalid payment method. Must be bkash or nagad."}), 400
+
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
@@ -3827,6 +3996,8 @@ def checkout_pay():
                 return jsonify({"success": False, "error": "Reservation not found."}), 404
             if res["student_id"] != session["user_id"]:
                 return jsonify({"success": False, "error": "Forbidden."}), 403
+            if res["status"] in ("completed", "cancelled"):
+                return jsonify({"success": False, "error": f"Cannot pay for a reservation in '{res['status']}' state."}), 400
             if res["status"] == "paid_reserved":
                 return jsonify({"success": False, "error": "Reservation is already prepaid."}), 400
 
@@ -3850,6 +4021,9 @@ def checkout_pay():
             "reservation_id": reservation_id,
             "status": "paid_reserved"
         })
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -3866,6 +4040,10 @@ def cancel_reservation():
     reservation_id = data.get("reservation_id")
     if not reservation_id:
         return jsonify({"success": False, "error": "Reservation ID is required."}), 400
+    try:
+        reservation_id = int(reservation_id)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid reservation_id."}), 400
 
     conn = get_db_connection()
     try:
@@ -3906,6 +4084,9 @@ def cancel_reservation():
 
         conn.commit()
         return jsonify({"success": True, "message": "Reservation cancelled.", "refunded": was_paid})
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -4070,6 +4251,9 @@ def join_waitlist():
 
         conn.commit()
         return jsonify({"success": True, "waitlist_id": waitlist_id, "message": "Added to restock waitlist!"}), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -4135,6 +4319,9 @@ def submit_used_listing():
             "listing_id": listing_id,
             "message": "Book submitted for physical inspection at Level 3 counter."
         }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -4832,6 +5019,64 @@ class TestSRSEndpointsAndFixes(unittest.TestCase):
         self.assertGreater(len(rec["cohortPopular"]), 0)
         self.assertGreater(len(rec["recommendations"]), 0)
 
+    def test_07_edge_case_validations(self):
+        """checkout_pay rejects cancelled/completed (400); invalid semester -> 400; duplicate ISBN -> 409."""
+        init_database()
+        # 1. Invalid non-numeric semester on /api/catalogue -> 400
+        bad_sem = self.client.get("/api/catalogue?semester=abc")
+        self.assertEqual(bad_sem.status_code, 400)
+        self.assertFalse(bad_sem.get_json()["success"])
+
+        # 2. checkout_pay rejects cancelled and completed reservations with 400
+        self.client.post("/api/auth/login", json={"login_id": "1702400001", "password": "123"})
+        res_to_cancel = self.client.post("/api/book/reserve", json={"edition_id": 2, "payment_method": "cash"})
+        self.assertEqual(res_to_cancel.status_code, 201)
+        cancelled_id = res_to_cancel.get_json()["reservation"]["numericId"]
+
+        cancel_res = self.client.post("/api/reservations/cancel", json={"reservation_id": cancelled_id})
+        self.assertEqual(cancel_res.status_code, 200)
+        pay_cancelled = self.client.post("/api/checkout/pay", json={"reservation_id": cancelled_id, "payment_method": "bkash"})
+        self.assertEqual(pay_cancelled.status_code, 400)
+        self.assertIn("cancelled", pay_cancelled.get_json()["error"].lower())
+
+        # Create a new reservation, complete it via owner, then try to pay as student
+        res_new = self.client.post("/api/book/reserve", json={"edition_id": 2, "payment_method": "cash"})
+        self.assertEqual(res_new.status_code, 201)
+        res_id = res_new.get_json()["reservation"]["numericId"]
+        qr_token = res_new.get_json()["reservation"]["qrToken"]
+
+        self.client.post("/api/auth/login", json={"login_id": "admin", "password": "admin"})
+        pickup_res = self.client.post("/api/admin/pickup/complete", json={"qr_token": qr_token})
+        self.assertEqual(pickup_res.status_code, 200)
+
+        self.client.post("/api/auth/login", json={"login_id": "1702400001", "password": "123"})
+        pay_completed = self.client.post("/api/checkout/pay", json={"reservation_id": res_id, "payment_method": "bkash"})
+        self.assertEqual(pay_completed.status_code, 400)
+        self.assertIn("completed", pay_completed.get_json()["error"].lower())
+
+        # 3. Duplicate ISBN on /api/admin/catalog -> 409
+        self.client.post("/api/auth/login", json={"login_id": "admin", "password": "admin"})
+        first_res = self.client.post("/api/admin/catalog", json={
+            "title": "Unique ISBN Book",
+            "author": "Test Author",
+            "edition_no": "1st Edition",
+            "isbn": "978-9999999999",
+            "new_price": 1500,
+            "qty_new": 5
+        })
+        self.assertEqual(first_res.status_code, 201)
+
+        dup_res = self.client.post("/api/admin/catalog", json={
+            "title": "Duplicate ISBN Book",
+            "author": "Test Author 2",
+            "edition_no": "1st Edition",
+            "isbn": "978-9999999999",
+            "new_price": 1500,
+            "qty_new": 5
+        })
+        self.assertEqual(dup_res.status_code, 409)
+        self.assertFalse(dup_res.get_json()["success"])
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -4988,7 +5233,7 @@ if __name__ == "__main__":
         </div>
 
         <div class="bg-white dark:bg-slate-800 p-4 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
-          <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Gross Ledger Turnover</p>
+          <p class="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Net Ledger Turnover</p>
           <div class="flex items-baseline gap-2 mt-1">
             <span class="text-2xl font-black text-emerald-600 dark:text-emerald-400" id="kpiTurnover">BDT 0</span>
             <span class="text-xs text-emerald-700 dark:text-emerald-300 font-semibold" id="kpiFees">+10% fee</span>
@@ -5078,6 +5323,14 @@ if __name__ == "__main__":
             </div>
           </div>
 
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="forecastProgFilter" onchange="renderForecastTable()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+              <option value="all">All Programmes</option>
+            </select>
+            <input type="text" id="forecastSearchFilter" oninput="renderForecastTable()" placeholder="Search course or book..."
+                   class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-48 sm:w-56">
+          </div>
+
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
               <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
@@ -5163,14 +5416,29 @@ if __name__ == "__main__":
 
           <!-- Inventory & Restock Table -->
           <div class="lg:col-span-2 bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
-            <div class="border-b border-slate-100 dark:border-slate-700 pb-3 flex items-center justify-between">
+            <div class="border-b border-slate-100 dark:border-slate-700 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 class="font-bold text-base text-slate-900 dark:text-white">FR-12 Inventory &amp; Restock Desk</h3>
                 <p class="text-xs text-slate-500 dark:text-slate-400">Restocking depleted editions automatically triggers FR-04 waitlist alerts.</p>
               </div>
-              <span class="px-2.5 py-1 text-xs font-bold bg-red-50 dark:bg-red-900/40 text-red-700 dark:text-red-300 rounded-full border border-red-200 dark:border-red-800">MySQL Stock</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="catalogProgFilter" onchange="renderCatalogManagement()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+                  <option value="all">All Programmes</option>
+                </select>
+                <input type="text" id="catalogSearchFilter" oninput="renderCatalogManagement()" placeholder="Search ISBN, course, title..."
+                       class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-44">
+                <span class="px-2.5 py-1 text-xs font-bold bg-red-50 dark:bg-red-900/40 text-red-700 dark:text-red-300 rounded-full border border-red-200 dark:border-red-800">MySQL Stock</span>
+              </div>
             </div>
-            <div class="overflow-x-auto">
+            <div class="flex flex-wrap items-center gap-2">
+            <select id="forecastProgFilter" onchange="renderForecastTable()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+              <option value="all">All Programmes</option>
+            </select>
+            <input type="text" id="forecastSearchFilter" oninput="renderForecastTable()" placeholder="Search course or book..."
+                   class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-48 sm:w-56">
+          </div>
+
+          <div class="overflow-x-auto">
               <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
                 <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
                   <tr>
@@ -5196,6 +5464,14 @@ if __name__ == "__main__":
           <div class="border-b border-slate-100 dark:border-slate-700 pb-3">
             <h3 class="font-bold text-base text-slate-900 dark:text-white">Physical Used-Book Intake Counter</h3>
             <p class="text-xs text-slate-500 dark:text-slate-400">Inspect dropped-off textbooks, verify physical condition grade, approve listing price, and publish to catalog in MySQL.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="forecastProgFilter" onchange="renderForecastTable()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+              <option value="all">All Programmes</option>
+            </select>
+            <input type="text" id="forecastSearchFilter" oninput="renderForecastTable()" placeholder="Search course or book..."
+                   class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-48 sm:w-56">
           </div>
 
           <div class="overflow-x-auto">
@@ -5265,6 +5541,14 @@ if __name__ == "__main__":
             <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-300">90% Seller / 10% Fee</span>
           </div>
 
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="forecastProgFilter" onchange="renderForecastTable()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+              <option value="all">All Programmes</option>
+            </select>
+            <input type="text" id="forecastSearchFilter" oninput="renderForecastTable()" placeholder="Search course or book..."
+                   class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-48 sm:w-56">
+          </div>
+
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs text-slate-600 dark:text-slate-300">
               <thead class="bg-slate-50 dark:bg-slate-750 text-slate-700 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-700">
@@ -5290,6 +5574,14 @@ if __name__ == "__main__":
               <p class="text-xs text-slate-500 dark:text-slate-400">Append-only MySQL ledger protected by database triggers against UPDATE/DELETE.</p>
             </div>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-600">Append-Only</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="forecastProgFilter" onchange="renderForecastTable()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+              <option value="all">All Programmes</option>
+            </select>
+            <input type="text" id="forecastSearchFilter" oninput="renderForecastTable()" placeholder="Search course or book..."
+                   class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-48 sm:w-56">
           </div>
 
           <div class="overflow-x-auto">
@@ -5397,6 +5689,14 @@ if __name__ == "__main__":
               <p class="text-xs text-slate-500 dark:text-slate-400">Available across student Program Filter and faculty course adoption.</p>
             </div>
             <span class="text-xs font-bold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/40 px-2.5 py-1 rounded-full border border-red-200 dark:border-red-800">UCSI Accredited</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="forecastProgFilter" onchange="renderForecastTable()" class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-2.5 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500">
+              <option value="all">All Programmes</option>
+            </select>
+            <input type="text" id="forecastSearchFilter" oninput="renderForecastTable()" placeholder="Search course or book..."
+                   class="text-xs bg-slate-50 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 rounded-xl px-3 py-1.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:border-red-500 w-48 sm:w-56">
           </div>
 
           <div class="overflow-x-auto">
@@ -5655,44 +5955,48 @@ if __name__ == "__main__":
           <svg class="w-64 h-64" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
         </div>
 
-        <div class="relative z-10 max-w-2xl space-y-4">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/20 border border-red-400/30 text-red-200 text-xs font-semibold">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            Instructor Confirmed Syllabus Pack
+        <div class="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-8">
+          <div class="max-w-2xl space-y-4">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/20 border border-red-400/30 text-red-200 text-xs font-semibold">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              Instructor Confirmed Syllabus Pack
+            </div>
+
+            <h2 id="bundleHeroTitle" class="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
+              BCS Semester 4 Course Bundle
+            </h2>
+            <p class="text-slate-300 text-sm leading-relaxed">
+              Reserve all required textbooks for your enrolled modules in a single transaction. Guaranteed correct syllabus editions verified by department faculty.
+            </p>
+
+            <div class="flex flex-wrap items-center gap-6 pt-2">
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Enrolled Modules</p>
+                <p id="bundleHeroModules" class="text-lg font-bold text-white">1 Course Required</p>
+              </div>
+              <div class="h-8 w-px bg-slate-700"></div>
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Package Price (New Copies)</p>
+                <p id="bundleHeroPrice" class="text-2xl font-black text-emerald-400 tracking-tight">BDT 1,600</p>
+              </div>
+              <div class="h-8 w-px bg-slate-700"></div>
+              <div>
+                <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Campus Pickup</p>
+                <p class="text-sm font-semibold text-slate-200">Level 3 Desk &bull; Same Day</p>
+              </div>
+            </div>
+
+            <div class="pt-2 flex flex-wrap items-center gap-3">
+              <button id="bundleHeroReserveBtn" onclick="reserveBundle()" 
+                      class="px-6 py-3 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl shadow-lg shadow-red-600/30 transition-all flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                <span>1-Click Reserve Semester Bundle</span>
+              </button>
+              <span class="text-xs text-slate-400">Includes simulated bKash / Cash payment options</span>
+            </div>
           </div>
 
-          <h2 id="bundleHeroTitle" class="text-2xl sm:text-3xl font-black tracking-tight text-white leading-tight">
-            BCS Semester 4 Course Bundle
-          </h2>
-          <p class="text-slate-300 text-sm leading-relaxed">
-            Reserve all required textbooks for your enrolled modules in a single transaction. Guaranteed correct syllabus editions verified by department faculty.
-          </p>
-
-          <div class="flex flex-wrap items-center gap-6 pt-2">
-            <div>
-              <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Enrolled Modules</p>
-              <p id="bundleHeroModules" class="text-lg font-bold text-white">1 Course Required</p>
-            </div>
-            <div class="h-8 w-px bg-slate-700"></div>
-            <div>
-              <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Package Price (New Copies)</p>
-              <p id="bundleHeroPrice" class="text-2xl font-black text-emerald-400 tracking-tight">BDT 1,600</p>
-            </div>
-            <div class="h-8 w-px bg-slate-700"></div>
-            <div>
-              <p class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Campus Pickup</p>
-              <p class="text-sm font-semibold text-slate-200">Level 3 Desk &bull; Same Day</p>
-            </div>
-          </div>
-
-          <div class="pt-2 flex flex-wrap items-center gap-3">
-            <button id="bundleHeroReserveBtn" onclick="reserveBundle()" 
-                    class="px-6 py-3 bg-red-600 hover:bg-red-500 text-white font-bold text-sm rounded-xl shadow-lg shadow-red-600/30 transition-all flex items-center gap-2">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-              <span>1-Click Reserve Semester Bundle</span>
-            </button>
-            <span class="text-xs text-slate-400">Includes simulated bKash / Cash payment options</span>
-          </div>
+          <div id="bundleHeroCovers" class="flex items-center justify-center lg:justify-end -space-x-6 py-2 pr-2 shrink-0"></div>
         </div>
       </section>
 
@@ -5922,9 +6226,14 @@ if __name__ == "__main__":
         <button onclick="closeModal('modalCheckout')" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold">&times;</button>
       </div>
 
-      <div class="p-3.5 bg-slate-50 dark:bg-slate-700/50 rounded-2xl border border-slate-200 dark:border-slate-600 space-y-1">
-        <h4 id="checkoutBookTitle" class="font-bold text-slate-900 dark:text-white text-xs">Systems Analysis and Design</h4>
-        <p id="checkoutBookMeta" class="text-[11px] text-slate-500 dark:text-slate-400">BIC3203 &bull; 10th Global Edition &bull; Brand New Copy</p>
+      <div class="p-3.5 bg-slate-50 dark:bg-slate-700/50 rounded-2xl border border-slate-200 dark:border-slate-600 space-y-2">
+        <div class="flex items-start gap-3">
+          <div id="checkoutBookCover" class="shrink-0"></div>
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <h4 id="checkoutBookTitle" class="font-bold text-slate-900 dark:text-white text-xs">Systems Analysis and Design</h4>
+            <p id="checkoutBookMeta" class="text-[11px] text-slate-500 dark:text-slate-400">BIC3203 &bull; 10th Global Edition &bull; Brand New Copy</p>
+          </div>
+        </div>
         <div class="pt-2 border-t border-slate-200 dark:border-slate-600 flex justify-between items-center text-xs">
           <span class="font-semibold text-slate-600 dark:text-slate-300">Total Due:</span>
           <span id="checkoutPriceDisplay" class="font-black text-red-700 dark:text-red-400 text-base">BDT 1,850</span>
@@ -6488,6 +6797,77 @@ function escapeHtml(str) {
 }
 
 // =====================================================================
+// Real Publisher Book Cover Loader & Google Books Fallback
+// =====================================================================
+function getBookCoverUrl(book) {
+  const cleanIsbn = String(book && book.isbn ? book.isbn : '').replace(/[^0-9A-Za-z]/g, '');
+  return cleanIsbn ? `https://covers.openlibrary.org/b/isbn/${cleanIsbn}-M.jpg?default=false` : '';
+}
+
+function revealFallbackCover(imgEl) {
+  if (!imgEl) return;
+  imgEl.classList.add('hidden');
+  const fallbackEl = imgEl.nextElementSibling;
+  if (fallbackEl) fallbackEl.classList.remove('hidden');
+}
+
+window.handleCoverError = function (imgEl, title, author, courseCode) {
+  if (!imgEl) return;
+  const resolvedTitle = title || imgEl.dataset.title || '';
+  const resolvedAuthor = author || imgEl.dataset.author || '';
+
+  if (imgEl.dataset.fallbackStep !== 'google' && resolvedTitle) {
+    imgEl.dataset.fallbackStep = 'google';
+    const firstAuthor = String(resolvedAuthor).split(',')[0].trim();
+    const queryUrl = `https://www.googleapis.com/books/v1/volumes?q=intitle:${encodeURIComponent(
+      resolvedTitle
+    )}+inauthor:${encodeURIComponent(firstAuthor)}&maxResults=1`;
+
+    fetch(queryUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const thumb = data?.items?.[0]?.volumeInfo?.imageLinks?.thumbnail;
+        if (thumb) {
+          imgEl.src = thumb.replace('http://', 'https://');
+        } else {
+          revealFallbackCover(imgEl);
+        }
+      })
+      .catch(() => {
+        revealFallbackCover(imgEl);
+      });
+    return;
+  }
+
+  revealFallbackCover(imgEl);
+};
+
+function renderBookCoverHtml(book, sizeClasses, compactFallback = false) {
+  const coverUrl = getBookCoverUrl(book);
+  const safeTitle = escapeHtml(book.title || 'Textbook');
+  const safeAuthor = escapeHtml(book.author || '');
+  const safeCourse = escapeHtml(book.courseCode || 'BOOK');
+  const fallbackPadding = compactFallback ? 'p-1 text-[8px]' : 'p-1.5 text-[9px]';
+
+  return `
+    <div class="relative shrink-0 ${sizeClasses}">
+      ${
+        coverUrl
+          ? `<img src="${escapeHtml(coverUrl)}" alt="${safeTitle}" loading="lazy"
+                  data-title="${safeTitle}" data-author="${safeAuthor}" data-course="${safeCourse}"
+                  onerror="handleCoverError(this, this.dataset.title, this.dataset.author, this.dataset.course)"
+                  class="w-full h-full object-cover rounded-lg shadow-sm border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">`
+          : ''
+      }
+      <div class="${coverUrl ? 'hidden ' : ''}w-full h-full rounded-lg bg-gradient-to-br from-red-800 to-slate-900 text-white ${fallbackPadding} flex flex-col justify-between shadow-sm border border-red-900/40 overflow-hidden select-none">
+        <span class="font-mono font-extrabold uppercase tracking-tight text-red-200 truncate">${safeCourse}</span>
+        <span class="font-bold leading-tight line-clamp-3">${safeTitle}</span>
+      </div>
+    </div>
+  `;
+}
+
+// =====================================================================
 // Dark Mode Management (UI preference only)
 // =====================================================================
 function applyTheme(theme) {
@@ -6731,19 +7111,33 @@ function renderSellBookSelect() {
   state.books.forEach((b) => {
     if (seenEditionIds.has(b.id)) return;
     seenEditionIds.add(b.id);
+    const prog = state.programmes.find((p) => p.id === b.programmeId);
+    const progCode = prog ? prog.code : 'GEN';
     const opt = document.createElement('option');
     opt.value = b.id;
-    opt.innerText = `${b.courseCode} - ${b.title} (${b.edition}, Sem ${b.semester})`;
+    opt.innerText = `[${progCode}] ${b.courseCode} - ${b.title} (${b.edition}, Sem ${b.semester})`;
     select.appendChild(opt);
   });
+}
+
+function getTargetBundleSemester(progId) {
+  const state = getState();
+  if (state.activeSemester !== 'all') return state.activeSemester;
+  const userSem = (state.currentUser && state.currentUser.currentSemester) || 4;
+  const progBooks = state.books.filter((b) => b.programmeId === progId);
+  if (progBooks.some((b) => b.semester === userSem)) return userSem;
+  if (progBooks.length > 0) {
+    return Math.min(...progBooks.map((b) => b.semester));
+  }
+  return 4;
 }
 
 function renderBundleHero() {
   const state = getState();
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
-  const prog = state.programmes.find((p) => p.id === progId) || state.programmes[0] || { code: 'BCS', name: 'Computer Science' };
-  const sem = state.activeSemester === 'all' ? ((state.currentUser && state.currentUser.currentSemester) || 4) : state.activeSemester;
+  const prog = state.programmes.find((p) => p.id === progId) || state.programmes[0] || { id: progId, code: 'BCS', name: 'Computer Science' };
+  const sem = getTargetBundleSemester(prog.id);
 
   const bundleTitle = document.getElementById('bundleHeroTitle');
   const bundleModules = document.getElementById('bundleHeroModules');
@@ -6751,7 +7145,7 @@ function renderBundleHero() {
   const bundleBtn = document.getElementById('bundleHeroReserveBtn');
 
   const semesterBooks = state.books.filter(
-    (b) => b.programmeId === prog.id && (b.semester === sem || state.activeSemester === 'all')
+    (b) => b.programmeId === prog.id && b.semester === sem
   );
 
   const totalBundlePrice = semesterBooks.reduce((sum, b) => sum + b.newPrice, 0);
@@ -6762,6 +7156,37 @@ function renderBundleHero() {
   if (bundleBtn) {
     bundleBtn.disabled = semesterBooks.length === 0;
     bundleBtn.title = semesterBooks.length === 0 ? 'No courses in this semester' : 'Reserve complete bundle';
+  }
+
+  const coversContainer = document.getElementById('bundleHeroCovers');
+  if (coversContainer) {
+    const rotations = ['-rotate-6 translate-y-1', '-rotate-2 -translate-y-1', 'rotate-3 translate-y-0.5', 'rotate-6 translate-y-2'];
+    coversContainer.innerHTML = semesterBooks
+      .slice(0, 4)
+      .map((book, idx) => {
+        const coverUrl = getBookCoverUrl(book);
+        const safeTitle = escapeHtml(book.title || 'Textbook');
+        const safeAuthor = escapeHtml(book.author || '');
+        const safeCourse = escapeHtml(book.courseCode || 'BOOK');
+        const rot = rotations[idx % rotations.length];
+        return `
+          <div class="relative w-24 h-36 rounded-xl shadow-2xl border-2 border-white/20 overflow-hidden bg-slate-900 transition-transform duration-300 hover:scale-105 hover:z-20 ${rot}">
+            ${
+              coverUrl
+                ? `<img src="${escapeHtml(coverUrl)}" alt="${safeTitle}" loading="lazy"
+                        data-title="${safeTitle}" data-author="${safeAuthor}" data-course="${safeCourse}"
+                        onerror="handleCoverError(this, this.dataset.title, this.dataset.author, this.dataset.course)"
+                        class="w-full h-full object-cover">`
+                : ''
+            }
+            <div class="${coverUrl ? 'hidden ' : ''}w-full h-full bg-gradient-to-br from-red-800 to-slate-900 text-white p-2 flex flex-col justify-between select-none">
+              <span class="font-mono font-extrabold text-[10px] text-red-200 truncate">${safeCourse}</span>
+              <span class="font-bold text-[10px] leading-tight line-clamp-4">${safeTitle}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
   }
 }
 
@@ -6833,9 +7258,10 @@ function renderStudentCatalog() {
     const availableStock = Math.max(0, book.qtyNew - book.qtyReserved);
     const isOutOfStock = availableStock <= 0;
 
-    const usedListing = state.usedListings.find(
-      (ul) => ul.bookId === book.id && ul.status === 'available'
-    );
+    const availableUsed = state.usedListings
+      .filter((ul) => ul.bookId === book.id && ul.status === 'available')
+      .sort((a, b) => (a.approvedPrice || a.askingPrice) - (b.approvedPrice || b.askingPrice));
+    const usedListing = availableUsed[0];
 
     const card = document.createElement('div');
     card.className =
@@ -6858,12 +7284,15 @@ function renderStudentCatalog() {
           }
         </div>
 
-        <div>
-          <h4 class="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">${escapeHtml(book.title)}</h4>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(book.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span></p>
-          <div class="flex items-center gap-2 mt-1">
-            <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
-            <span class="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">&check; Syllabus Mandated</span>
+        <div class="flex items-start gap-3.5">
+          ${renderBookCoverHtml(book, 'w-16 h-24')}
+          <div class="min-w-0 flex-1">
+            <h4 class="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">${escapeHtml(book.title)}</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(book.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span></p>
+            <div class="flex flex-wrap items-center gap-2 mt-1.5">
+              <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
+              <span class="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">&check; Syllabus Mandated</span>
+            </div>
           </div>
         </div>
 
@@ -6986,6 +7415,8 @@ async function renderRecommendations() {
     }
 
     recs.slice(0, 6).forEach((rec) => {
+      const matched = state.books.find((b) => b.id === rec.id);
+      const bookWithIsbn = { ...matched, ...rec, isbn: rec.isbn || (matched && matched.isbn) };
       const available = Math.max(0, Number(rec.qtyAvailable || 0));
       const isOos = available <= 0;
       const badgeLabel = rec.source === 'co_reserved'
@@ -7000,8 +7431,13 @@ async function renderRecommendations() {
             <span class="font-mono font-bold px-2 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded">${escapeHtml(rec.courseCode)}</span>
             <span class="px-2 py-0.5 rounded-full font-bold bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">${escapeHtml(badgeLabel)}</span>
           </div>
-          <h4 class="font-bold text-slate-900 dark:text-white text-xs leading-snug line-clamp-2">${escapeHtml(rec.title)}</h4>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(rec.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(rec.edition)}</span></p>
+          <div class="flex items-start gap-3">
+            ${renderBookCoverHtml(bookWithIsbn, 'w-12 h-16', true)}
+            <div class="min-w-0 flex-1">
+              <h4 class="font-bold text-slate-900 dark:text-white text-xs leading-snug line-clamp-2">${escapeHtml(rec.title)}</h4>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(rec.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(rec.edition)}</span></p>
+            </div>
+          </div>
         </div>
         <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700">
           <span class="text-xs font-black text-slate-900 dark:text-white">BDT ${Number(rec.newPrice).toLocaleString()}</span>
@@ -7052,6 +7488,10 @@ function openReserveModal(bookId) {
     price: price
   };
 
+  const checkoutCoverEl = document.getElementById('checkoutBookCover');
+  if (checkoutCoverEl) {
+    checkoutCoverEl.innerHTML = renderBookCoverHtml(book, 'w-12 h-16', true);
+  }
   document.getElementById('checkoutBookTitle').innerText = book.title;
   document.getElementById('checkoutBookMeta').innerText = `${book.courseCode} • ${book.edition} • ${
     isUsed ? `Used (${usedListing.conditionGrade})` : 'Brand New Copy'
@@ -7065,8 +7505,8 @@ function reserveBundle() {
   const state = getState();
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
-  const prog = state.programmes.find((p) => p.id === progId) || { code: 'BCS' };
-  const sem = state.activeSemester === 'all' ? ((state.currentUser && state.currentUser.currentSemester) || 4) : state.activeSemester;
+  const prog = state.programmes.find((p) => p.id === progId) || { id: progId, code: 'BCS' };
+  const sem = getTargetBundleSemester(progId);
 
   const bundleBooks = state.books.filter(
     (b) => b.programmeId === progId && b.semester === sem
@@ -7087,6 +7527,10 @@ function reserveBundle() {
     price: totalPrice
   };
 
+  const checkoutCoverEl = document.getElementById('checkoutBookCover');
+  if (checkoutCoverEl) {
+    checkoutCoverEl.innerHTML = bundleBooks[0] ? renderBookCoverHtml(bundleBooks[0], 'w-12 h-16', true) : '';
+  }
   document.getElementById('checkoutBookTitle').innerText = `${prog.code} Semester ${sem} Bundle (${bundleBooks.length} Books)`;
   document.getElementById('checkoutBookMeta').innerText = bundleBooks.map((b) => b.courseCode).join(', ');
   document.getElementById('checkoutPriceDisplay').innerText = `BDT ${totalPrice.toLocaleString()}`;
@@ -7189,7 +7633,7 @@ function displayPickupPass(res) {
       .map(
         (item) => `
         <div class="flex justify-between items-center text-xs py-1">
-          <span class="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[210px]">${item.title} <span class="text-[10px] text-slate-400">(${item.isUsed ? 'Used' : 'New'})</span></span>
+          <span class="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[210px]">${escapeHtml(item.title)} <span class="text-[10px] text-slate-400">(${item.isUsed ? 'Used' : 'New'})</span></span>
           <span class="font-bold text-slate-900 dark:text-white">BDT ${item.price.toLocaleString()}</span>
         </div>
       `
@@ -7240,7 +7684,7 @@ function openMySlipsModal() {
     card.innerHTML = `
       <div class="space-y-1">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-mono font-bold text-slate-900 dark:text-white text-xs">${res.id}</span>
+          <span class="font-mono font-bold text-slate-900 dark:text-white text-xs">${escapeHtml(res.id)}</span>
           ${
             isCancelled
               ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-600 text-slate-700 dark:text-slate-200">Cancelled</span>'
@@ -7248,28 +7692,37 @@ function openMySlipsModal() {
               ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 dark:bg-red-900/60 text-red-800 dark:text-red-200">Completed</span>'
               : isPaid
               ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">Paid (' +
-                res.paymentMethod.toUpperCase() +
+                escapeHtml(res.paymentMethod.toUpperCase()) +
                 ')</span>'
               : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">Due at Counter</span>'
           }
-          <span class="text-[10px] text-slate-400">${res.createdAt}</span>
+          <span class="text-[10px] text-slate-400">${escapeHtml(res.createdAt)}</span>
         </div>
         <p class="text-xs text-slate-600 dark:text-slate-300 font-medium">
-          ${res.items.map((i) => i.title).join(', ')}
+          ${res.items.map((i) => escapeHtml(i.title)).join(', ')}
         </p>
         <p class="text-xs font-bold text-slate-900 dark:text-white">Total: BDT ${res.totalAmount.toLocaleString()}</p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <button onclick="displayPickupPassById(${res.numericId})" 
                 class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs shadow-sm transition-all flex items-center gap-1.5">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
           <span>View QR</span>
         </button>
         ${
+          !isPaid && !isCompleted && !isCancelled
+            ? `
+          <button onclick="payReservationNow(${res.numericId})" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all">
+            Pay bKash
+          </button>
+        `
+            : ''
+        }
+        ${
           !isCompleted && !isCancelled
             ? `
-          <button onclick="cancelReservation(${res.numericId}, '${res.id}')" class="px-2.5 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl font-bold transition-all" title="Cancel Reservation">
+          <button onclick="cancelReservation(${res.numericId}, '${escapeHtml(res.id)}')" class="px-2.5 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl font-bold transition-all" title="Cancel Reservation">
             Cancel
           </button>
         `
@@ -7313,6 +7766,27 @@ async function displayPickupPassById(numericId) {
   if (localRes) {
     closeModal('modalMySlips');
     displayPickupPass(localRes);
+  }
+}
+
+async function payReservationNow(numericId) {
+  try {
+    const res = await fetch('/api/checkout/pay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reservation_id: numericId, payment_method: 'bkash' })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast('Payment Failed', data.error || 'Could not process bKash payment.');
+      return;
+    }
+    await refreshLiveState();
+    openMySlipsModal();
+    renderNotifications();
+    showToast('Prepayment Confirmed', data.message || 'bKash payment recorded.');
+  } catch (err) {
+    showToast('Network Error', 'Could not reach server to process payment.');
   }
 }
 
@@ -7501,26 +7975,26 @@ function renderInstructorTable() {
     row.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all';
     row.innerHTML = `
       <td class="py-3 px-3">
-        <span class="font-mono font-bold text-slate-800 dark:text-slate-200 text-xs">${book.courseCode}</span>
-        <span class="block text-[11px] text-slate-500 dark:text-slate-400">${book.courseTitle}</span>
+        <span class="font-mono font-bold text-slate-800 dark:text-slate-200 text-xs">${escapeHtml(book.courseCode)}</span>
+        <span class="block text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(book.courseTitle)}</span>
       </td>
       <td class="py-3 px-3">
-        <span class="font-semibold text-slate-900 dark:text-white text-xs">${book.title}</span>
-        <span class="block text-[11px] text-red-600 dark:text-red-400 font-semibold">${book.edition}</span>
-        <span class="block text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">ISBN: ${book.isbn || 'N/A'}</span>
+        <span class="font-semibold text-slate-900 dark:text-white text-xs">${escapeHtml(book.title)}</span>
+        <span class="block text-[11px] text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span>
+        <span class="block text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
       </td>
       <td class="py-3 px-3 text-center">
         <span class="font-extrabold text-slate-800 dark:text-slate-200 text-xs">${book.enrolment}</span>
-        <span class="block text-[10px] text-slate-400">Target: ${book.term}</span>
+        <span class="block text-[10px] text-slate-400">Target: ${escapeHtml(book.term)}</span>
       </td>
       <td class="py-3 px-3">
         <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700 inline-flex items-center gap-1">
           <svg class="w-3 h-3 text-emerald-600 dark:text-emerald-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
-          Locked (${book.confirmedBy})
+          Locked (${escapeHtml(book.confirmedBy)})
         </span>
       </td>
       <td class="py-3 px-3 text-right">
-        <button onclick="lockSyllabusAlert('${book.title.replace(/'/g, "\\'")}')" class="text-xs font-bold text-red-600 dark:text-red-400 hover:underline">
+        <button onclick="lockSyllabusAlert(${book.id})" class="text-xs font-bold text-red-600 dark:text-red-400 hover:underline">
           View Lock
         </button>
       </td>
@@ -7575,7 +8049,9 @@ async function handleSyllabusSubmit(e) {
   }
 }
 
-function lockSyllabusAlert(title) {
+function lockSyllabusAlert(bookId) {
+  const book = getState().books.find((b) => b.id === bookId);
+  const title = book ? book.title : `Edition #${bookId}`;
   showToast('Syllabus Locked', `"${title}" is locked in MySQL for Term September 2026. Feeds into FR-13 Forecast Engine.`);
 }
 
@@ -7824,7 +8300,9 @@ function updateOwnerKPIs() {
   let deficitCount = 0;
   state.books.forEach((b) => {
     const usedStock = state.usedListings.filter((ul) => ul.bookId === b.id && ul.status === 'available').length;
-    const grossDemand = Math.ceil(b.enrolment * state.forecastParams.buyRate + state.forecastParams.buffer);
+    const buyRate = b.buyRate != null ? b.buyRate : state.forecastParams.buyRate;
+    const buffer = b.buffer != null ? b.buffer : state.forecastParams.buffer;
+    const grossDemand = Math.ceil(Number((b.enrolment * buyRate + buffer).toFixed(6)));
     const suggestedPO = Math.max(0, grossDemand - usedStock - b.qtyNew);
     if (suggestedPO > 0 || b.qtyNew <= b.qtyReserved) {
       deficitCount++;
@@ -7839,7 +8317,7 @@ function updateOwnerKPIs() {
   const refunds = state.transactions
     .filter((t) => t.type === 'refund')
     .reduce((sum, t) => sum + t.amount, 0);
-  const netTurnover = Math.max(0, grossIn - refunds);
+  const netTurnover = state.netTurnover != null ? state.netTurnover : Math.max(0, grossIn - refunds);
   const platformFees = state.transactions
     .filter((t) => t.type === 'commission')
     .reduce((sum, t) => sum + t.amount, 0);
@@ -7866,22 +8344,49 @@ function renderCatalogManagement() {
     });
   }
 
+  const progFilter = document.getElementById('catalogProgFilter');
+  if (progFilter && progFilter.options.length <= 1) {
+    state.programmes.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.innerText = `${p.code} - ${p.name}`;
+      progFilter.appendChild(opt);
+    });
+  }
+  const selectedProg = progFilter ? progFilter.value : 'all';
+  const searchVal = (document.getElementById('catalogSearchFilter')?.value || '').trim().toLowerCase();
+
   const tbody = document.getElementById('catalogStockTableBody');
   if (!tbody) return;
   tbody.innerHTML = '';
 
+  const sourceList = state.allEditions && state.allEditions.length > 0 ? state.allEditions : state.books;
   const seenEditions = new Set();
-  state.books.forEach((b) => {
+  sourceList.forEach((b) => {
     if (seenEditions.has(b.id)) return;
     seenEditions.add(b.id);
+    if (selectedProg !== 'all' && String(b.programmeId || '') !== selectedProg) return;
+    if (
+      searchVal &&
+      !(b.courseCode || '').toLowerCase().includes(searchVal) &&
+      !(b.title || '').toLowerCase().includes(searchVal) &&
+      !(b.isbn || '').toLowerCase().includes(searchVal)
+    ) {
+      return;
+    }
     const available = Math.max(0, b.qtyNew - b.qtyReserved);
     const row = document.createElement('tr');
     row.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all text-xs';
     row.innerHTML = `
       <td class="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">${escapeHtml(b.courseCode)}</td>
       <td class="py-3 px-3">
-        <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(b.title)}</span>
-        <span class="block text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(b.edition)} &bull; ISBN: ${escapeHtml(b.isbn || 'N/A')}</span>
+        <div class="flex items-center gap-2.5">
+          ${renderBookCoverHtml(b, 'w-8 h-11', true)}
+          <div class="min-w-0">
+            <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(b.title)}</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(b.edition)} &bull; ISBN: ${escapeHtml(b.isbn || 'N/A')}</span>
+          </div>
+        </div>
       </td>
       <td class="py-3 px-3 text-center font-bold">${b.qtyNew}</td>
       <td class="py-3 px-3 text-center text-slate-500">${b.qtyReserved}</td>
@@ -8066,12 +8571,22 @@ async function renderAdminCharts() {
     const data = await res.json();
     if (!data.success) return;
 
-    const items = (data.stockVsDemand || []).slice(0, 10);
+    const sorted = [...(data.stockVsDemand || [])].sort(
+      (a, b) => (b.suggestedOrder - a.suggestedOrder) || (b.grossDemand - a.grossDemand)
+    );
+    const items = sorted.slice(0, 10);
     const labels = items.map((i) => i.courseCode);
     const availData = items.map((i) => i.qtyAvailable);
     const demandData = items.map((i) => i.grossDemand);
 
-    if (stockDemandChartInstance) stockDemandChartInstance.destroy();
+    const isDark = document.documentElement.classList.contains('dark');
+    const textColor = isDark ? '#cbd5e1' : '#475569';
+    const gridColor = isDark ? 'rgba(148, 163, 184, 0.15)' : 'rgba(148, 163, 184, 0.25)';
+
+    if (stockDemandChartInstance) {
+      stockDemandChartInstance.destroy();
+      stockDemandChartInstance = null;
+    }
     stockDemandChartInstance = new Chart(stockCanvas.getContext('2d'), {
       type: 'bar',
       data: {
@@ -8084,13 +8599,19 @@ async function renderAdminCharts() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
-        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 12, font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: textColor }, grid: { color: gridColor } },
+          y: { beginAtZero: true, ticks: { color: textColor, precision: 0 }, grid: { color: gridColor } }
+        }
       }
     });
 
     const statusCounts = data.reservationsByStatus || {};
-    if (reservationStatusChartInstance) reservationStatusChartInstance.destroy();
+    if (reservationStatusChartInstance) {
+      reservationStatusChartInstance.destroy();
+      reservationStatusChartInstance = null;
+    }
     reservationStatusChartInstance = new Chart(statusCanvas.getContext('2d'), {
       type: 'doughnut',
       data: {
@@ -8109,7 +8630,7 @@ async function renderAdminCharts() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }
+        plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 10, font: { size: 11 } } } }
       }
     });
   } catch (err) {
@@ -8119,14 +8640,36 @@ async function renderAdminCharts() {
 
 function renderForecastTable() {
   const state = getState();
+  const progFilter = document.getElementById('forecastProgFilter');
+  if (progFilter && progFilter.options.length <= 1) {
+    state.programmes.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.innerText = `${p.code} - ${p.name}`;
+      progFilter.appendChild(opt);
+    });
+  }
+  const selectedProg = progFilter ? progFilter.value : 'all';
+  const searchVal = (document.getElementById('forecastSearchFilter')?.value || '').trim().toLowerCase();
+
   const tbody = document.getElementById('forecastTableBody');
   if (!tbody) return;
 
   tbody.innerHTML = '';
 
   state.books.forEach((b) => {
+    if (selectedProg !== 'all' && String(b.programmeId) !== selectedProg) return;
+    if (
+      searchVal &&
+      !(b.courseCode || '').toLowerCase().includes(searchVal) &&
+      !(b.title || '').toLowerCase().includes(searchVal)
+    ) {
+      return;
+    }
     const availableUsed = state.usedListings.filter((ul) => ul.bookId === b.id && ul.status === 'available').length;
-    const grossDemand = Math.ceil(b.enrolment * state.forecastParams.buyRate + state.forecastParams.buffer);
+    const buyRate = b.buyRate != null ? b.buyRate : state.forecastParams.buyRate;
+    const buffer = b.buffer != null ? b.buffer : state.forecastParams.buffer;
+    const grossDemand = Math.ceil(Number((b.enrolment * buyRate + buffer).toFixed(6)));
     const suggestedOrder = Math.max(0, grossDemand - availableUsed - b.qtyNew);
     const estReorderCost = suggestedOrder * (b.newPrice * 0.7);
 
@@ -8167,7 +8710,9 @@ function exportWholesalePO() {
 
   state.books.forEach((b) => {
     const availableUsed = state.usedListings.filter((ul) => ul.bookId === b.id && ul.status === 'available').length;
-    const grossDemand = Math.ceil(b.enrolment * state.forecastParams.buyRate + state.forecastParams.buffer);
+    const buyRate = b.buyRate != null ? b.buyRate : state.forecastParams.buyRate;
+    const buffer = b.buffer != null ? b.buffer : state.forecastParams.buffer;
+    const grossDemand = Math.ceil(Number((b.enrolment * buyRate + buffer).toFixed(6)));
     const suggestedOrder = Math.max(0, grossDemand - availableUsed - b.qtyNew);
     const unitWholesale = Math.round(b.newPrice * 0.7);
     const totalCost = suggestedOrder * unitWholesale;
@@ -8590,6 +9135,9 @@ async function resetDemoData() {
 // Modal Helpers
 // =====================================================================
 function openModal(id) {
+  if (id === 'modalSellBook' && typeof renderMySellListings === 'function') {
+    renderMySellListings();
+  }
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('hidden');
 }
