@@ -10,10 +10,87 @@ STUDENT_ID_RE = re.compile(r"^170\d{1,7}$")
 FACULTY_ID_RE = re.compile(r"^180\d{1,7}$")
 
 
+def sync_session_user():
+    """
+    Verifies that session['user_id'] still exists in MySQL users table.
+    If DB was reset (e.g. init_database()), re-links by login_id or re-provisions
+    valid 170... student / 180... faculty accounts so FK constraints never fail.
+    """
+    user_id = session.get("user_id")
+    login_id = (session.get("login_id") or "").strip()
+    if not user_id or not login_id:
+        session.clear()
+        return False
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT user_id, login_id, email, full_name, role, student_no, programme_id, current_semester
+                FROM users
+                WHERE user_id = %s AND login_id = %s;
+            """, (user_id, login_id))
+            user = cursor.fetchone()
+            if user:
+                return True
+
+            # Fallback 1: look up by login_id (user_id may have changed after DB reseed)
+            cursor.execute("""
+                SELECT user_id, login_id, email, full_name, role, student_no, programme_id, current_semester
+                FROM users
+                WHERE login_id = %s;
+            """, (login_id,))
+            user = cursor.fetchone()
+            if user:
+                _set_user_session(user)
+                return True
+
+            # Fallback 2: auto-reprovision valid 170... student or 180... faculty account
+            if STUDENT_ID_RE.fullmatch(login_id):
+                role = "student"
+                email = f"{login_id}@student.campuspages.test"
+                full_name = f"Student {login_id}"
+                student_no = login_id
+                programme_id = session.get("programme_id") or 1
+                current_semester = session.get("current_semester") or 4
+            elif FACULTY_ID_RE.fullmatch(login_id):
+                role = "instructor"
+                email = f"{login_id}@faculty.campuspages.test"
+                full_name = f"Faculty {login_id}"
+                student_no = None
+                programme_id = None
+                current_semester = None
+            else:
+                session.clear()
+                return False
+
+            password_hash = generate_password_hash("123", method="scrypt")
+            cursor.execute("""
+                INSERT INTO users (login_id, email, password_hash, full_name, role, student_no, programme_id, current_semester)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+            """, (login_id, email, password_hash, full_name, role, student_no, programme_id, current_semester))
+            new_user_id = cursor.lastrowid
+            conn.commit()
+
+            _set_user_session({
+                "user_id": new_user_id,
+                "login_id": login_id,
+                "email": email,
+                "full_name": full_name,
+                "role": role,
+                "student_no": student_no,
+                "programme_id": programme_id,
+                "current_semester": current_semester,
+            })
+            return True
+    finally:
+        conn.close()
+
+
 def login_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if not session.get("user_id"):
+        if not session.get("user_id") or not sync_session_user():
             return jsonify({"success": False, "error": "Authentication required. Please log in."}), 401
         return f(*args, **kwargs)
     return decorated_function
@@ -23,7 +100,7 @@ def role_required(*allowed_roles):
     def decorator(f):
         @wraps(f)
         def decorated_function(*args, **kwargs):
-            if not session.get("user_id"):
+            if not session.get("user_id") or not sync_session_user():
                 return jsonify({"success": False, "error": "Authentication required."}), 401
             role = session.get("role")
             if role not in allowed_roles:

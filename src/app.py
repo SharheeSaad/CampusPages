@@ -3,7 +3,7 @@ import json
 from flask import Flask, render_template, send_from_directory, Response, jsonify, session, redirect, url_for
 from dotenv import load_dotenv
 from src.db import get_db_connection
-from src.routes.auth import auth_bp, login_required
+from src.routes.auth import auth_bp, login_required, sync_session_user
 from src.routes.catalogue import catalogue_bp
 from src.routes.reservations import reservations_bp
 from src.routes.instructor import instructor_bp
@@ -336,7 +336,7 @@ def create_app():
     @app.route("/")
     @app.route("/portal")
     def index():
-        if not session.get("user_id"):
+        if not session.get("user_id") or not sync_session_user():
             return redirect(url_for("auth.login_page"))
         if session.get("role") == "owner":
             return redirect(url_for("admin_page"))
@@ -344,7 +344,7 @@ def create_app():
 
     @app.route("/admin")
     def admin_page():
-        if not session.get("user_id"):
+        if not session.get("user_id") or not sync_session_user():
             return redirect(url_for("auth.login_page"))
         if session.get("role") != "owner":
             return redirect(url_for("index"))
