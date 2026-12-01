@@ -1,3 +1,4 @@
+import pymysql
 from flask import Blueprint, request, jsonify, session
 from src.db import get_db_connection
 from src.routes.auth import login_required, role_required
@@ -141,6 +142,9 @@ def reserve_bundle():
             }
         }), 201
 
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": f"Reservation failed: {str(e)}"}), 500
@@ -267,6 +271,9 @@ def reserve_single_book():
                 "totalAmount": price
             }
         }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -336,6 +343,9 @@ def checkout_pay():
             "reservation_id": reservation_id,
             "status": "paid_reserved"
         })
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -396,6 +406,9 @@ def cancel_reservation():
 
         conn.commit()
         return jsonify({"success": True, "message": "Reservation cancelled.", "refunded": was_paid})
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -560,6 +573,9 @@ def join_waitlist():
 
         conn.commit()
         return jsonify({"success": True, "waitlist_id": waitlist_id, "message": "Added to restock waitlist!"}), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
@@ -625,6 +641,9 @@ def submit_used_listing():
             "listing_id": listing_id,
             "message": "Book submitted for physical inspection at Level 3 counter."
         }), 201
+    except pymysql.err.IntegrityError:
+        conn.rollback()
+        return jsonify({"success": False, "error": "Invalid or expired user/item reference. Please refresh or log in again."}), 400
     except Exception as e:
         conn.rollback()
         return jsonify({"success": False, "error": str(e)}), 500
