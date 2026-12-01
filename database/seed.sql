@@ -474,7 +474,21 @@ INSERT INTO courses (course_id, programme_id, course_code, title, semester_no, c
 (376, 18, 'BFD305', 'Corsetry Construction Techniques', 8, 3),
 (377, 18, 'BFD306', 'Final Major Project - Portfolio and Dissertation', 8, 3),
 (378, 18, 'BFD307', 'Final Major Project - Realisation and Manufacture', 9, 4),
-(379, 18, 'BFD399', 'Co-Operative Placement 3', 9, 3);
+(379, 18, 'BFD399', 'Co-Operative Placement 3', 9, 3),
+
+-- Additional Core Courses for Programmes 6, 9, 10, 11, 12, 16
+(380, 6,  'BMC1113', 'Mobile Application Development', 1, 3),
+(381, 6,  'BMC1123', 'Wireless and Mobile Networks', 2, 3),
+(382, 9,  'BMK1113', 'Principles of Marketing', 1, 3),
+(383, 9,  'BMK1213', 'Consumer Behaviour', 2, 3),
+(384, 10, 'BBA1113', 'Brand Strategy and Identity', 1, 3),
+(385, 10, 'BBA1213', 'Advertising and Media Planning', 2, 3),
+(386, 11, 'BSC1113', 'Principles of Supply Chain Management', 1, 3),
+(387, 11, 'BSC1213', 'Operations and Logistics Management', 2, 3),
+(388, 12, 'BFI1113', 'Corporate Finance', 1, 3),
+(389, 12, 'BFI1213', 'Investments and Portfolio Management', 2, 3),
+(390, 16, 'ELC1113', 'Academic English and Rhetoric', 1, 3),
+(391, 16, 'ELC1213', 'Introduction to Linguistics', 2, 3);
 
 -- ---------------------------------------------------------------------
 -- 5. books (D2 Academic Catalogue)
@@ -502,7 +516,41 @@ INSERT INTO books (book_id, title, author) VALUES
 (20, 'Research Design: Qualitative, Quantitative, and Mixed Methods Approaches', 'John W. Creswell & J. David Creswell'),
 (21, 'Cryptography and Network Security: Principles and Practice', 'William Stallings'),
 (22, 'The Pragmatic Programmer: Your Journey to Mastery', 'David Thomas & Andrew Hunt'),
-(23, 'Cracking the Coding Interview: 189 Programming Questions and Solutions', 'Gayle Laakmann McDowell');
+(23, 'Cracking the Coding Interview: 189 Programming Questions and Solutions', 'Gayle Laakmann McDowell'),
+(24, 'Linear Algebra and Its Applications', 'David C. Lay, Steven R. Lay & Judi J. McDonald'),
+(25, 'Hands-On Machine Learning with Scikit-Learn, Keras, and TensorFlow', 'Aurelien Geron'),
+(26, 'Speech and Language Processing', 'Daniel Jurafsky & James H. Martin'),
+(27, 'Security in Computing', 'Charles P. Pfleeger, Shari Lawrence Pfleeger & Jonathan Margulies'),
+(28, 'Introduction to C Programming', 'Paul Deitel & Harvey Deitel'),
+(29, 'Python for Data Analysis', 'Wes McKinney'),
+(30, 'Introduction to Statistical Learning', 'Gareth James, Daniela Witten, Trevor Hastie & Robert Tibshirani'),
+(31, 'Business Communication Today', 'Courtland L. Bovee & John V. Thill'),
+(32, 'Accounting Principles', 'Jerry J. Weygandt, Paul D. Kimmel & Donald E. Kieso'),
+(33, 'Android Programming: The Big Nerd Ranch Guide', 'Bill Phillips, Chris Stewart & Kristin Marsicano'),
+(34, 'Wireless Communications and Networks', 'William Stallings'),
+(35, 'Excellence in Business Communication', 'John V. Thill & Courtland L. Bovee'),
+(36, 'Principles of Economics', 'N. Gregory Mankiw'),
+(37, 'Financial Accounting', 'Robert Libby, Patricia Libby & Frank Hodge'),
+(38, 'Principles of Marketing', 'Philip Kotler & Gary Armstrong'),
+(39, 'Consumer Behavior: Buying, Having, and Being', 'Michael R. Solomon'),
+(40, 'Designing Brand Identity', 'Alina Wheeler'),
+(41, 'Advertising and Promotion: An Integrated Marketing Communications Perspective', 'George E. Belch & Michael A. Belch'),
+(42, 'Supply Chain Management: Strategy, Planning, and Operation', 'Sunil Chopra'),
+(43, 'Operations Management', 'Jay Heizer, Barry Render & Chuck Munson'),
+(44, 'Principles of Corporate Finance', 'Richard A. Brealey, Stewart C. Myers & Franklin Allen'),
+(45, 'Investments', 'Zvi Bodie, Alex Kane & Alan J. Marcus'),
+(46, 'Professional Cooking', 'Wayne Gisslen'),
+(47, 'Customer Service: Career Success Through Customer Loyalty', 'Paul R. Timm'),
+(48, 'Psychology', 'David G. Myers & C. Nathan DeWall'),
+(49, 'Positive Psychology: The Science of Happiness and Human Strengths', 'Alan Carr'),
+(50, 'Mass Communication: Living in a Media World', 'Ralph E. Hanson'),
+(51, 'Understanding Exposure', 'Bryan Peterson'),
+(52, 'Academic Writing: A Handbook for International Students', 'Stephen Bailey'),
+(53, 'An Introduction to Language', 'Victoria Fromkin, Robert Rodman & Nina Hyams'),
+(54, 'Gardner''s Art Through the Ages', 'Fred S. Kleiner'),
+(55, 'Drawing on the Right Side of the Brain', 'Betty Edwards'),
+(56, 'Fashion Sketchbook', 'Bina Abling'),
+(57, 'Patternmaking for Fashion Design', 'Helen Joseph-Armstrong');
 
 -- ---------------------------------------------------------------------
 -- 6. editions (D2 Academic Catalogue)
@@ -530,7 +578,41 @@ INSERT INTO editions (edition_id, book_id, isbn, edition_no, new_price) VALUES
 (20, 20, '978-1071817940', '6th Edition',               1700.00),
 (21, 21, '978-0136707226', '8th Edition',               2300.00),
 (22, 22, '978-0135957059', '20th Anniversary Edition',  2050.00),
-(23, 23, '978-0984782857', '6th Edition',               1650.00);
+(23, 23, '978-0984782857', '6th Edition',               1650.00),
+(24, 24, '978-0321982384', '5th Edition',               1850.00),
+(25, 25, '978-1098125974', '3rd Edition',               2350.00),
+(26, 26, '978-0131873216', '3rd Edition',               2150.00),
+(27, 27, '978-0134085043', '5th Edition',               2250.00),
+(28, 28, '978-0137398393', '9th Edition',               1750.00),
+(29, 29, '978-1098104030', '3rd Edition',               1950.00),
+(30, 30, '978-3031387463', '2nd Edition',               2100.00),
+(31, 31, '978-0135891803', '15th Edition',              1650.00),
+(32, 32, '978-1119491637', '14th Edition',              1850.00),
+(33, 33, '978-0137645541', '5th Edition',               2050.00),
+(34, 34, '978-0131918351', '2nd Edition',               1950.00),
+(35, 35, '978-0134319056', '12th Edition',              1700.00),
+(36, 36, '978-0357722718', '10th Edition',              1950.00),
+(37, 37, '978-1264229741', '11th Edition',              1850.00),
+(38, 38, '978-0135766590', '18th Edition',              1900.00),
+(39, 39, '978-0135225691', '13th Edition',              1800.00),
+(40, 40, '978-1119984818', '6th Edition',               1750.00),
+(41, 41, '978-1260259315', '12th Edition',              2050.00),
+(42, 42, '978-0135961711', '8th Edition',               2150.00),
+(43, 43, '978-0135173930', '13th Edition',              2000.00),
+(44, 44, '978-1265074159', '14th Edition',              2200.00),
+(45, 45, '978-1264412662', '13th Edition',              2250.00),
+(46, 46, '978-1119399612', '9th Edition',               1950.00),
+(47, 47, '978-0134520810', '7th Edition',               1550.00),
+(48, 48, '978-1319132101', '13th Edition',              1900.00),
+(49, 49, '978-1529795400', '4th Edition',               1700.00),
+(50, 50, '978-1544383033', '8th Edition',               1750.00),
+(51, 51, '978-1607748502', '4th Edition',               1600.00),
+(52, 52, '978-1138232105', '5th Edition',               1500.00),
+(53, 53, '978-1337559577', '11th Edition',              1800.00),
+(54, 54, '978-1337630702', '16th Edition',              2150.00),
+(55, 55, '978-1585429202', '4th Edition',               1550.00),
+(56, 56, '978-1628926545', '6th Edition',               1750.00),
+(57, 57, '978-0136069348', '5th Edition',               2050.00);
 
 -- ---------------------------------------------------------------------
 -- 7. course_books (D3 Syllabus & Forecast Parameters)
@@ -558,7 +640,58 @@ INSERT INTO course_books (course_id, edition_id, term, expected_enrolment, is_re
 (29,  20, 'September 2026', 36, TRUE, 2, '2026-09-03 10:30:00'),
 (31,  21, 'September 2026', 41, TRUE, 2, '2026-09-03 11:00:00'),
 (34,  22, 'September 2026', 35, TRUE, 2, '2026-09-03 11:30:00'),
-(35,  23, 'September 2026', 35, TRUE, 2, '2026-09-03 11:30:00');
+(35,  23, 'September 2026', 35, TRUE, 2, '2026-09-03 11:30:00'),
+-- BAI (Prog 2)
+(36,  24, 'September 2026', 48, TRUE, 2, '2026-09-04 09:00:00'),
+(52,  25, 'September 2026', 45, TRUE, 2, '2026-09-04 09:00:00'),
+(56,  26, 'September 2026', 42, TRUE, 2, '2026-09-04 09:00:00'),
+-- BCY (Prog 3)
+(69,  27, 'September 2026', 44, TRUE, 2, '2026-09-04 09:30:00'),
+(70,  28, 'September 2026', 46, TRUE, 2, '2026-09-04 09:30:00'),
+-- BDS (Prog 4)
+(101, 29, 'September 2026', 40, TRUE, 2, '2026-09-04 10:00:00'),
+(102, 30, 'September 2026', 38, TRUE, 2, '2026-09-04 10:00:00'),
+-- BIS (Prog 5) - in addition to edition 4 (BIT1101)
+(135, 31, 'September 2026', 42, TRUE, 2, '2026-09-04 10:30:00'),
+(134, 32, 'September 2026', 40, TRUE, 2, '2026-09-04 10:30:00'),
+-- BMCN (Prog 6)
+(380, 33, 'September 2026', 36, TRUE, 2, '2026-09-04 11:00:00'),
+(381, 34, 'September 2026', 34, TRUE, 2, '2026-09-04 11:00:00'),
+-- BBA (Prog 7) - in addition to edition 12 (BBA1093)
+(166, 35, 'September 2026', 50, TRUE, 2, '2026-09-04 11:30:00'),
+-- BAF (Prog 8)
+(200, 36, 'September 2026', 45, TRUE, 2, '2026-09-04 12:00:00'),
+(201, 37, 'September 2026', 44, TRUE, 2, '2026-09-04 12:00:00'),
+-- BMK (Prog 9)
+(382, 38, 'September 2026', 38, TRUE, 2, '2026-09-04 12:30:00'),
+(383, 39, 'September 2026', 36, TRUE, 2, '2026-09-04 12:30:00'),
+-- BBA-BA (Prog 10)
+(384, 40, 'September 2026', 35, TRUE, 2, '2026-09-04 13:00:00'),
+(385, 41, 'September 2026', 34, TRUE, 2, '2026-09-04 13:00:00'),
+-- BSCOM (Prog 11)
+(386, 42, 'September 2026', 32, TRUE, 2, '2026-09-04 13:30:00'),
+(387, 43, 'September 2026', 30, TRUE, 2, '2026-09-04 13:30:00'),
+-- BFI (Prog 12)
+(388, 44, 'September 2026', 36, TRUE, 2, '2026-09-04 14:00:00'),
+(389, 45, 'September 2026', 34, TRUE, 2, '2026-09-04 14:00:00'),
+-- BHA (Prog 13)
+(234, 46, 'September 2026', 30, TRUE, 2, '2026-09-04 14:30:00'),
+(235, 47, 'September 2026', 28, TRUE, 2, '2026-09-04 14:30:00'),
+-- BPS (Prog 14)
+(267, 48, 'September 2026', 42, TRUE, 2, '2026-09-04 15:00:00'),
+(268, 49, 'September 2026', 40, TRUE, 2, '2026-09-04 15:00:00'),
+-- BMC (Prog 15)
+(298, 50, 'September 2026', 35, TRUE, 2, '2026-09-04 15:30:00'),
+(299, 51, 'September 2026', 32, TRUE, 2, '2026-09-04 15:30:00'),
+-- BELC (Prog 16)
+(390, 52, 'September 2026', 30, TRUE, 2, '2026-09-04 16:00:00'),
+(391, 53, 'September 2026', 28, TRUE, 2, '2026-09-04 16:00:00'),
+-- BGD (Prog 17)
+(323, 54, 'September 2026', 32, TRUE, 2, '2026-09-04 16:30:00'),
+(324, 55, 'September 2026', 30, TRUE, 2, '2026-09-04 16:30:00'),
+-- BFDM (Prog 18)
+(349, 56, 'September 2026', 28, TRUE, 2, '2026-09-04 17:00:00'),
+(350, 57, 'September 2026', 26, TRUE, 2, '2026-09-04 17:00:00');
 
 -- ---------------------------------------------------------------------
 -- 8. stock (D4 Stock)
@@ -586,7 +719,41 @@ INSERT INTO stock (edition_id, qty_new, qty_reserved) VALUES
 (20, 6,  0),
 (21, 9,  0),
 (22, 14, 0),
-(23, 18, 0);
+(23, 18, 0),
+(24, 12, 0),
+(25, 10, 0),
+(26, 8,  0),
+(27, 11, 0),
+(28, 14, 0),
+(29, 12, 0),
+(30, 9,  0),
+(31, 15, 0),
+(32, 13, 0),
+(33, 10, 0),
+(34, 8,  0),
+(35, 16, 0),
+(36, 14, 0),
+(37, 11, 0),
+(38, 12, 0),
+(39, 10, 0),
+(40, 9,  0),
+(41, 8,  0),
+(42, 11, 0),
+(43, 10, 0),
+(44, 13, 0),
+(45, 9,  0),
+(46, 8,  0),
+(47, 12, 0),
+(48, 15, 0),
+(49, 10, 0),
+(50, 11, 0),
+(51, 9,  0),
+(52, 14, 0),
+(53, 8,  0),
+(54, 10, 0),
+(55, 12, 0),
+(56, 7,  0),
+(57, 9,  0);
 
 -- ---------------------------------------------------------------------
 -- 9. used_listings (D5 Used Listings)
