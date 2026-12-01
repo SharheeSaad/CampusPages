@@ -54,8 +54,11 @@ def submit_booklist():
             # 2. Find or create edition (handle unique ISBN cleanly)
             edition_row = None
             if isbn:
-                cursor.execute("SELECT edition_id FROM editions WHERE isbn = %s;", (isbn,))
+                cursor.execute("SELECT edition_id, book_id FROM editions WHERE isbn = %s;", (isbn,))
                 edition_row = cursor.fetchone()
+                if edition_row and edition_row["book_id"] != book_id:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "ISBN already registered to another textbook."}), 409
             if not edition_row:
                 cursor.execute("SELECT edition_id FROM editions WHERE book_id = %s AND edition_no = %s;", (book_id, edition))
                 edition_row = cursor.fetchone()

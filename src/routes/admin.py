@@ -1,3 +1,4 @@
+import math
 from flask import Blueprint, request, jsonify, session
 from src.db import get_db_connection, init_database
 from src.routes.auth import role_required, _set_user_session
@@ -45,7 +46,7 @@ def get_forecast():
                 buffer = int(r["buffer"])
                 qty_new = int(r["qtyNew"])
                 used_avail = int(r["usedAvailable"])
-                gross_demand = int((enrolment * buy_rate + buffer) + 0.9999)
+                gross_demand = math.ceil(round(enrolment * buy_rate + buffer, 6))
                 suggested_order = max(0, gross_demand - used_avail - qty_new)
                 forecast.append({
                     **r,
@@ -591,6 +592,12 @@ def manage_catalog():
             if new_price <= 0 or qty_new < 0:
                 return jsonify({"success": False, "error": "new_price must be > 0 and qty_new >= 0."}), 400
 
+            if isbn:
+                cursor.execute("SELECT edition_id FROM editions WHERE isbn = %s;", (isbn,))
+                if cursor.fetchone():
+                    conn.rollback()
+                    return jsonify({"success": False, "error": f"An edition with ISBN '{isbn}' already exists."}), 409
+
             cursor.execute("SELECT book_id FROM books WHERE title = %s AND author = %s;", (title, author))
             book_row = cursor.fetchone()
             if book_row:
@@ -613,7 +620,11 @@ def manage_catalog():
                 expected_enrolment = int(data.get("expected_enrolment", 40))
                 cursor.execute("""
                     INSERT INTO course_books (course_id, edition_id, term, expected_enrolment, is_required, confirmed_by)
-                    VALUES (%s, %s, %s, %s, TRUE, %s);
+                    VALUES (%s, %s, %s, %s, TRUE, %s)
+                    ON DUPLICATE KEY UPDATE
+                        expected_enrolment = VALUES(expected_enrolment),
+                        confirmed_by = VALUES(confirmed_by),
+                        confirmed_at = CURRENT_TIMESTAMP;
                 """, (int(course_id), new_edition_id, term, expected_enrolment, session["user_id"]))
 
             conn.commit()
@@ -670,7 +681,7 @@ def get_admin_dashboard():
                 enrolment = int(r["enrolment"])
                 buy_rate = float(r["buyRate"])
                 buffer = int(r["buffer"])
-                gross_demand = int((enrolment * buy_rate + buffer) + 0.9999)
+                gross_demand = math.ceil(round(enrolment * buy_rate + buffer, 6))
                 suggested_order = max(0, gross_demand - used_avail - qty_new)
                 stock_vs_demand.append({
                     "edition_id": r["edition_id"],

@@ -17,8 +17,11 @@ def reserve_bundle():
     Executes atomically in MySQL with stock reservation increments.
     """
     data = request.get_json(silent=True) or request.form.to_dict()
-    programme_id = int(data.get("programme_id") or session.get("programme_id") or 1)
-    semester = int(data.get("semester") or session.get("current_semester") or 4)
+    try:
+        programme_id = int(data.get("programme_id") or session.get("programme_id") or 1)
+        semester = int(data.get("semester") or session.get("current_semester") or 4)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid programme_id or semester."}), 400
     payment_method = (data.get("payment_method") or "cash").lower()
     student_id = session["user_id"]
 
@@ -168,6 +171,14 @@ def reserve_single_book():
     if not edition_id and not (is_used and listing_id):
         return jsonify({"success": False, "error": "Edition ID is required."}), 400
 
+    try:
+        if edition_id is not None and str(edition_id).strip() != "":
+            edition_id = int(edition_id)
+        if listing_id is not None and str(listing_id).strip() != "":
+            listing_id = int(listing_id)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid edition_id or listing_id."}), 400
+
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
@@ -275,6 +286,14 @@ def checkout_pay():
     if not reservation_id:
         return jsonify({"success": False, "error": "Reservation ID is required."}), 400
 
+    try:
+        reservation_id = int(reservation_id)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid reservation_id."}), 400
+
+    if payment_method not in ("bkash", "nagad"):
+        return jsonify({"success": False, "error": "Invalid payment method. Must be bkash or nagad."}), 400
+
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
@@ -292,6 +311,8 @@ def checkout_pay():
                 return jsonify({"success": False, "error": "Reservation not found."}), 404
             if res["student_id"] != session["user_id"]:
                 return jsonify({"success": False, "error": "Forbidden."}), 403
+            if res["status"] in ("completed", "cancelled"):
+                return jsonify({"success": False, "error": f"Cannot pay for a reservation in '{res['status']}' state."}), 400
             if res["status"] == "paid_reserved":
                 return jsonify({"success": False, "error": "Reservation is already prepaid."}), 400
 
@@ -331,6 +352,10 @@ def cancel_reservation():
     reservation_id = data.get("reservation_id")
     if not reservation_id:
         return jsonify({"success": False, "error": "Reservation ID is required."}), 400
+    try:
+        reservation_id = int(reservation_id)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Invalid reservation_id."}), 400
 
     conn = get_db_connection()
     try:

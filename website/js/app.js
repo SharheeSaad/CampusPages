@@ -274,19 +274,33 @@ function renderSellBookSelect() {
   state.books.forEach((b) => {
     if (seenEditionIds.has(b.id)) return;
     seenEditionIds.add(b.id);
+    const prog = state.programmes.find((p) => p.id === b.programmeId);
+    const progCode = prog ? prog.code : 'GEN';
     const opt = document.createElement('option');
     opt.value = b.id;
-    opt.innerText = `${b.courseCode} - ${b.title} (${b.edition}, Sem ${b.semester})`;
+    opt.innerText = `[${progCode}] ${b.courseCode} - ${b.title} (${b.edition}, Sem ${b.semester})`;
     select.appendChild(opt);
   });
+}
+
+function getTargetBundleSemester(progId) {
+  const state = getState();
+  if (state.activeSemester !== 'all') return state.activeSemester;
+  const userSem = (state.currentUser && state.currentUser.currentSemester) || 4;
+  const progBooks = state.books.filter((b) => b.programmeId === progId);
+  if (progBooks.some((b) => b.semester === userSem)) return userSem;
+  if (progBooks.length > 0) {
+    return Math.min(...progBooks.map((b) => b.semester));
+  }
+  return 4;
 }
 
 function renderBundleHero() {
   const state = getState();
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
-  const prog = state.programmes.find((p) => p.id === progId) || state.programmes[0] || { code: 'BCS', name: 'Computer Science' };
-  const sem = state.activeSemester === 'all' ? ((state.currentUser && state.currentUser.currentSemester) || 4) : state.activeSemester;
+  const prog = state.programmes.find((p) => p.id === progId) || state.programmes[0] || { id: progId, code: 'BCS', name: 'Computer Science' };
+  const sem = getTargetBundleSemester(prog.id);
 
   const bundleTitle = document.getElementById('bundleHeroTitle');
   const bundleModules = document.getElementById('bundleHeroModules');
@@ -294,7 +308,7 @@ function renderBundleHero() {
   const bundleBtn = document.getElementById('bundleHeroReserveBtn');
 
   const semesterBooks = state.books.filter(
-    (b) => b.programmeId === prog.id && (b.semester === sem || state.activeSemester === 'all')
+    (b) => b.programmeId === prog.id && b.semester === sem
   );
 
   const totalBundlePrice = semesterBooks.reduce((sum, b) => sum + b.newPrice, 0);
@@ -376,9 +390,10 @@ function renderStudentCatalog() {
     const availableStock = Math.max(0, book.qtyNew - book.qtyReserved);
     const isOutOfStock = availableStock <= 0;
 
-    const usedListing = state.usedListings.find(
-      (ul) => ul.bookId === book.id && ul.status === 'available'
-    );
+    const availableUsed = state.usedListings
+      .filter((ul) => ul.bookId === book.id && ul.status === 'available')
+      .sort((a, b) => (a.approvedPrice || a.askingPrice) - (b.approvedPrice || b.askingPrice));
+    const usedListing = availableUsed[0];
 
     const card = document.createElement('div');
     card.className =
@@ -608,8 +623,8 @@ function reserveBundle() {
   const state = getState();
   const progSelect = document.getElementById('studentProgrammeSelect');
   const progId = progSelect ? parseInt(progSelect.value, 10) : state.activeProgrammeId || 1;
-  const prog = state.programmes.find((p) => p.id === progId) || { code: 'BCS' };
-  const sem = state.activeSemester === 'all' ? ((state.currentUser && state.currentUser.currentSemester) || 4) : state.activeSemester;
+  const prog = state.programmes.find((p) => p.id === progId) || { id: progId, code: 'BCS' };
+  const sem = getTargetBundleSemester(progId);
 
   const bundleBooks = state.books.filter(
     (b) => b.programmeId === progId && b.semester === sem
@@ -732,7 +747,7 @@ function displayPickupPass(res) {
       .map(
         (item) => `
         <div class="flex justify-between items-center text-xs py-1">
-          <span class="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[210px]">${item.title} <span class="text-[10px] text-slate-400">(${item.isUsed ? 'Used' : 'New'})</span></span>
+          <span class="font-medium text-slate-700 dark:text-slate-200 truncate max-w-[210px]">${escapeHtml(item.title)} <span class="text-[10px] text-slate-400">(${item.isUsed ? 'Used' : 'New'})</span></span>
           <span class="font-bold text-slate-900 dark:text-white">BDT ${item.price.toLocaleString()}</span>
         </div>
       `
@@ -783,7 +798,7 @@ function openMySlipsModal() {
     card.innerHTML = `
       <div class="space-y-1">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="font-mono font-bold text-slate-900 dark:text-white text-xs">${res.id}</span>
+          <span class="font-mono font-bold text-slate-900 dark:text-white text-xs">${escapeHtml(res.id)}</span>
           ${
             isCancelled
               ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-slate-600 text-slate-700 dark:text-slate-200">Cancelled</span>'
@@ -791,28 +806,37 @@ function openMySlipsModal() {
               ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 dark:bg-red-900/60 text-red-800 dark:text-red-200">Completed</span>'
               : isPaid
               ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">Paid (' +
-                res.paymentMethod.toUpperCase() +
+                escapeHtml(res.paymentMethod.toUpperCase()) +
                 ')</span>'
               : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">Due at Counter</span>'
           }
-          <span class="text-[10px] text-slate-400">${res.createdAt}</span>
+          <span class="text-[10px] text-slate-400">${escapeHtml(res.createdAt)}</span>
         </div>
         <p class="text-xs text-slate-600 dark:text-slate-300 font-medium">
-          ${res.items.map((i) => i.title).join(', ')}
+          ${res.items.map((i) => escapeHtml(i.title)).join(', ')}
         </p>
         <p class="text-xs font-bold text-slate-900 dark:text-white">Total: BDT ${res.totalAmount.toLocaleString()}</p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
         <button onclick="displayPickupPassById(${res.numericId})" 
                 class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl text-xs shadow-sm transition-all flex items-center gap-1.5">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z"/></svg>
           <span>View QR</span>
         </button>
         ${
+          !isPaid && !isCompleted && !isCancelled
+            ? `
+          <button onclick="payReservationNow(${res.numericId})" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all">
+            Pay bKash
+          </button>
+        `
+            : ''
+        }
+        ${
           !isCompleted && !isCancelled
             ? `
-          <button onclick="cancelReservation(${res.numericId}, '${res.id}')" class="px-2.5 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl font-bold transition-all" title="Cancel Reservation">
+          <button onclick="cancelReservation(${res.numericId}, '${escapeHtml(res.id)}')" class="px-2.5 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl font-bold transition-all" title="Cancel Reservation">
             Cancel
           </button>
         `
@@ -856,6 +880,27 @@ async function displayPickupPassById(numericId) {
   if (localRes) {
     closeModal('modalMySlips');
     displayPickupPass(localRes);
+  }
+}
+
+async function payReservationNow(numericId) {
+  try {
+    const res = await fetch('/api/checkout/pay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reservation_id: numericId, payment_method: 'bkash' })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showToast('Payment Failed', data.error || 'Could not process bKash payment.');
+      return;
+    }
+    await refreshLiveState();
+    openMySlipsModal();
+    renderNotifications();
+    showToast('Prepayment Confirmed', data.message || 'bKash payment recorded.');
+  } catch (err) {
+    showToast('Network Error', 'Could not reach server to process payment.');
   }
 }
 
@@ -1044,26 +1089,26 @@ function renderInstructorTable() {
     row.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all';
     row.innerHTML = `
       <td class="py-3 px-3">
-        <span class="font-mono font-bold text-slate-800 dark:text-slate-200 text-xs">${book.courseCode}</span>
-        <span class="block text-[11px] text-slate-500 dark:text-slate-400">${book.courseTitle}</span>
+        <span class="font-mono font-bold text-slate-800 dark:text-slate-200 text-xs">${escapeHtml(book.courseCode)}</span>
+        <span class="block text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(book.courseTitle)}</span>
       </td>
       <td class="py-3 px-3">
-        <span class="font-semibold text-slate-900 dark:text-white text-xs">${book.title}</span>
-        <span class="block text-[11px] text-red-600 dark:text-red-400 font-semibold">${book.edition}</span>
-        <span class="block text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">ISBN: ${book.isbn || 'N/A'}</span>
+        <span class="font-semibold text-slate-900 dark:text-white text-xs">${escapeHtml(book.title)}</span>
+        <span class="block text-[11px] text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span>
+        <span class="block text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
       </td>
       <td class="py-3 px-3 text-center">
         <span class="font-extrabold text-slate-800 dark:text-slate-200 text-xs">${book.enrolment}</span>
-        <span class="block text-[10px] text-slate-400">Target: ${book.term}</span>
+        <span class="block text-[10px] text-slate-400">Target: ${escapeHtml(book.term)}</span>
       </td>
       <td class="py-3 px-3">
         <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700 inline-flex items-center gap-1">
           <svg class="w-3 h-3 text-emerald-600 dark:text-emerald-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
-          Locked (${book.confirmedBy})
+          Locked (${escapeHtml(book.confirmedBy)})
         </span>
       </td>
       <td class="py-3 px-3 text-right">
-        <button onclick="lockSyllabusAlert('${book.title.replace(/'/g, "\\'")}')" class="text-xs font-bold text-red-600 dark:text-red-400 hover:underline">
+        <button onclick="lockSyllabusAlert(${book.id})" class="text-xs font-bold text-red-600 dark:text-red-400 hover:underline">
           View Lock
         </button>
       </td>
@@ -1118,7 +1163,9 @@ async function handleSyllabusSubmit(e) {
   }
 }
 
-function lockSyllabusAlert(title) {
+function lockSyllabusAlert(bookId) {
+  const book = getState().books.find((b) => b.id === bookId);
+  const title = book ? book.title : `Edition #${bookId}`;
   showToast('Syllabus Locked', `"${title}" is locked in MySQL for Term September 2026. Feeds into FR-13 Forecast Engine.`);
 }
 
@@ -1367,7 +1414,9 @@ function updateOwnerKPIs() {
   let deficitCount = 0;
   state.books.forEach((b) => {
     const usedStock = state.usedListings.filter((ul) => ul.bookId === b.id && ul.status === 'available').length;
-    const grossDemand = Math.ceil(b.enrolment * state.forecastParams.buyRate + state.forecastParams.buffer);
+    const buyRate = b.buyRate != null ? b.buyRate : state.forecastParams.buyRate;
+    const buffer = b.buffer != null ? b.buffer : state.forecastParams.buffer;
+    const grossDemand = Math.ceil(Number((b.enrolment * buyRate + buffer).toFixed(6)));
     const suggestedPO = Math.max(0, grossDemand - usedStock - b.qtyNew);
     if (suggestedPO > 0 || b.qtyNew <= b.qtyReserved) {
       deficitCount++;
@@ -1382,7 +1431,7 @@ function updateOwnerKPIs() {
   const refunds = state.transactions
     .filter((t) => t.type === 'refund')
     .reduce((sum, t) => sum + t.amount, 0);
-  const netTurnover = Math.max(0, grossIn - refunds);
+  const netTurnover = state.netTurnover != null ? state.netTurnover : Math.max(0, grossIn - refunds);
   const platformFees = state.transactions
     .filter((t) => t.type === 'commission')
     .reduce((sum, t) => sum + t.amount, 0);
@@ -1409,14 +1458,36 @@ function renderCatalogManagement() {
     });
   }
 
+  const progFilter = document.getElementById('catalogProgFilter');
+  if (progFilter && progFilter.options.length <= 1) {
+    state.programmes.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.innerText = `${p.code} - ${p.name}`;
+      progFilter.appendChild(opt);
+    });
+  }
+  const selectedProg = progFilter ? progFilter.value : 'all';
+  const searchVal = (document.getElementById('catalogSearchFilter')?.value || '').trim().toLowerCase();
+
   const tbody = document.getElementById('catalogStockTableBody');
   if (!tbody) return;
   tbody.innerHTML = '';
 
+  const sourceList = state.allEditions && state.allEditions.length > 0 ? state.allEditions : state.books;
   const seenEditions = new Set();
-  state.books.forEach((b) => {
+  sourceList.forEach((b) => {
     if (seenEditions.has(b.id)) return;
     seenEditions.add(b.id);
+    if (selectedProg !== 'all' && String(b.programmeId || '') !== selectedProg) return;
+    if (
+      searchVal &&
+      !(b.courseCode || '').toLowerCase().includes(searchVal) &&
+      !(b.title || '').toLowerCase().includes(searchVal) &&
+      !(b.isbn || '').toLowerCase().includes(searchVal)
+    ) {
+      return;
+    }
     const available = Math.max(0, b.qtyNew - b.qtyReserved);
     const row = document.createElement('tr');
     row.className = 'hover:bg-slate-50 dark:hover:bg-slate-700/40 transition-all text-xs';
@@ -1609,12 +1680,22 @@ async function renderAdminCharts() {
     const data = await res.json();
     if (!data.success) return;
 
-    const items = (data.stockVsDemand || []).slice(0, 10);
+    const sorted = [...(data.stockVsDemand || [])].sort(
+      (a, b) => (b.suggestedOrder - a.suggestedOrder) || (b.grossDemand - a.grossDemand)
+    );
+    const items = sorted.slice(0, 10);
     const labels = items.map((i) => i.courseCode);
     const availData = items.map((i) => i.qtyAvailable);
     const demandData = items.map((i) => i.grossDemand);
 
-    if (stockDemandChartInstance) stockDemandChartInstance.destroy();
+    const isDark = document.documentElement.classList.contains('dark');
+    const textColor = isDark ? '#cbd5e1' : '#475569';
+    const gridColor = isDark ? 'rgba(148, 163, 184, 0.15)' : 'rgba(148, 163, 184, 0.25)';
+
+    if (stockDemandChartInstance) {
+      stockDemandChartInstance.destroy();
+      stockDemandChartInstance = null;
+    }
     stockDemandChartInstance = new Chart(stockCanvas.getContext('2d'), {
       type: 'bar',
       data: {
@@ -1627,13 +1708,19 @@ async function renderAdminCharts() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
-        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 12, font: { size: 11 } } } },
+        scales: {
+          x: { ticks: { color: textColor }, grid: { color: gridColor } },
+          y: { beginAtZero: true, ticks: { color: textColor, precision: 0 }, grid: { color: gridColor } }
+        }
       }
     });
 
     const statusCounts = data.reservationsByStatus || {};
-    if (reservationStatusChartInstance) reservationStatusChartInstance.destroy();
+    if (reservationStatusChartInstance) {
+      reservationStatusChartInstance.destroy();
+      reservationStatusChartInstance = null;
+    }
     reservationStatusChartInstance = new Chart(statusCanvas.getContext('2d'), {
       type: 'doughnut',
       data: {
@@ -1652,7 +1739,7 @@ async function renderAdminCharts() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } }
+        plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 10, font: { size: 11 } } } }
       }
     });
   } catch (err) {
@@ -1662,14 +1749,36 @@ async function renderAdminCharts() {
 
 function renderForecastTable() {
   const state = getState();
+  const progFilter = document.getElementById('forecastProgFilter');
+  if (progFilter && progFilter.options.length <= 1) {
+    state.programmes.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.innerText = `${p.code} - ${p.name}`;
+      progFilter.appendChild(opt);
+    });
+  }
+  const selectedProg = progFilter ? progFilter.value : 'all';
+  const searchVal = (document.getElementById('forecastSearchFilter')?.value || '').trim().toLowerCase();
+
   const tbody = document.getElementById('forecastTableBody');
   if (!tbody) return;
 
   tbody.innerHTML = '';
 
   state.books.forEach((b) => {
+    if (selectedProg !== 'all' && String(b.programmeId) !== selectedProg) return;
+    if (
+      searchVal &&
+      !(b.courseCode || '').toLowerCase().includes(searchVal) &&
+      !(b.title || '').toLowerCase().includes(searchVal)
+    ) {
+      return;
+    }
     const availableUsed = state.usedListings.filter((ul) => ul.bookId === b.id && ul.status === 'available').length;
-    const grossDemand = Math.ceil(b.enrolment * state.forecastParams.buyRate + state.forecastParams.buffer);
+    const buyRate = b.buyRate != null ? b.buyRate : state.forecastParams.buyRate;
+    const buffer = b.buffer != null ? b.buffer : state.forecastParams.buffer;
+    const grossDemand = Math.ceil(Number((b.enrolment * buyRate + buffer).toFixed(6)));
     const suggestedOrder = Math.max(0, grossDemand - availableUsed - b.qtyNew);
     const estReorderCost = suggestedOrder * (b.newPrice * 0.7);
 
@@ -1710,7 +1819,9 @@ function exportWholesalePO() {
 
   state.books.forEach((b) => {
     const availableUsed = state.usedListings.filter((ul) => ul.bookId === b.id && ul.status === 'available').length;
-    const grossDemand = Math.ceil(b.enrolment * state.forecastParams.buyRate + state.forecastParams.buffer);
+    const buyRate = b.buyRate != null ? b.buyRate : state.forecastParams.buyRate;
+    const buffer = b.buffer != null ? b.buffer : state.forecastParams.buffer;
+    const grossDemand = Math.ceil(Number((b.enrolment * buyRate + buffer).toFixed(6)));
     const suggestedOrder = Math.max(0, grossDemand - availableUsed - b.qtyNew);
     const unitWholesale = Math.round(b.newPrice * 0.7);
     const totalCost = suggestedOrder * unitWholesale;
@@ -2133,6 +2244,9 @@ async function resetDemoData() {
 // Modal Helpers
 // =====================================================================
 function openModal(id) {
+  if (id === 'modalSellBook' && typeof renderMySellListings === 'function') {
+    renderMySellListings();
+  }
   const modal = document.getElementById(id);
   if (modal) modal.classList.remove('hidden');
 }
