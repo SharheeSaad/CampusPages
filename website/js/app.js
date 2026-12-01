@@ -31,6 +31,77 @@ function escapeHtml(str) {
 }
 
 // =====================================================================
+// Real Publisher Book Cover Loader & Google Books Fallback
+// =====================================================================
+function getBookCoverUrl(book) {
+  const cleanIsbn = String(book && book.isbn ? book.isbn : '').replace(/[^0-9A-Za-z]/g, '');
+  return cleanIsbn ? `https://covers.openlibrary.org/b/isbn/${cleanIsbn}-M.jpg?default=false` : '';
+}
+
+function revealFallbackCover(imgEl) {
+  if (!imgEl) return;
+  imgEl.classList.add('hidden');
+  const fallbackEl = imgEl.nextElementSibling;
+  if (fallbackEl) fallbackEl.classList.remove('hidden');
+}
+
+window.handleCoverError = function (imgEl, title, author, courseCode) {
+  if (!imgEl) return;
+  const resolvedTitle = title || imgEl.dataset.title || '';
+  const resolvedAuthor = author || imgEl.dataset.author || '';
+
+  if (imgEl.dataset.fallbackStep !== 'google' && resolvedTitle) {
+    imgEl.dataset.fallbackStep = 'google';
+    const firstAuthor = String(resolvedAuthor).split(',')[0].trim();
+    const queryUrl = `https://www.googleapis.com/books/v1/volumes?q=intitle:${encodeURIComponent(
+      resolvedTitle
+    )}+inauthor:${encodeURIComponent(firstAuthor)}&maxResults=1`;
+
+    fetch(queryUrl)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const thumb = data?.items?.[0]?.volumeInfo?.imageLinks?.thumbnail;
+        if (thumb) {
+          imgEl.src = thumb.replace('http://', 'https://');
+        } else {
+          revealFallbackCover(imgEl);
+        }
+      })
+      .catch(() => {
+        revealFallbackCover(imgEl);
+      });
+    return;
+  }
+
+  revealFallbackCover(imgEl);
+};
+
+function renderBookCoverHtml(book, sizeClasses, compactFallback = false) {
+  const coverUrl = getBookCoverUrl(book);
+  const safeTitle = escapeHtml(book.title || 'Textbook');
+  const safeAuthor = escapeHtml(book.author || '');
+  const safeCourse = escapeHtml(book.courseCode || 'BOOK');
+  const fallbackPadding = compactFallback ? 'p-1 text-[8px]' : 'p-1.5 text-[9px]';
+
+  return `
+    <div class="relative shrink-0 ${sizeClasses}">
+      ${
+        coverUrl
+          ? `<img src="${escapeHtml(coverUrl)}" alt="${safeTitle}" loading="lazy"
+                  data-title="${safeTitle}" data-author="${safeAuthor}" data-course="${safeCourse}"
+                  onerror="handleCoverError(this, this.dataset.title, this.dataset.author, this.dataset.course)"
+                  class="w-full h-full object-cover rounded-lg shadow-sm border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">`
+          : ''
+      }
+      <div class="${coverUrl ? 'hidden ' : ''}w-full h-full rounded-lg bg-gradient-to-br from-red-800 to-slate-900 text-white ${fallbackPadding} flex flex-col justify-between shadow-sm border border-red-900/40 overflow-hidden select-none">
+        <span class="font-mono font-extrabold uppercase tracking-tight text-red-200 truncate">${safeCourse}</span>
+        <span class="font-bold leading-tight line-clamp-3">${safeTitle}</span>
+      </div>
+    </div>
+  `;
+}
+
+// =====================================================================
 // Dark Mode Management (UI preference only)
 // =====================================================================
 function applyTheme(theme) {
@@ -320,6 +391,37 @@ function renderBundleHero() {
     bundleBtn.disabled = semesterBooks.length === 0;
     bundleBtn.title = semesterBooks.length === 0 ? 'No courses in this semester' : 'Reserve complete bundle';
   }
+
+  const coversContainer = document.getElementById('bundleHeroCovers');
+  if (coversContainer) {
+    const rotations = ['-rotate-6 translate-y-1', '-rotate-2 -translate-y-1', 'rotate-3 translate-y-0.5', 'rotate-6 translate-y-2'];
+    coversContainer.innerHTML = semesterBooks
+      .slice(0, 4)
+      .map((book, idx) => {
+        const coverUrl = getBookCoverUrl(book);
+        const safeTitle = escapeHtml(book.title || 'Textbook');
+        const safeAuthor = escapeHtml(book.author || '');
+        const safeCourse = escapeHtml(book.courseCode || 'BOOK');
+        const rot = rotations[idx % rotations.length];
+        return `
+          <div class="relative w-24 h-36 rounded-xl shadow-2xl border-2 border-white/20 overflow-hidden bg-slate-900 transition-transform duration-300 hover:scale-105 hover:z-20 ${rot}">
+            ${
+              coverUrl
+                ? `<img src="${escapeHtml(coverUrl)}" alt="${safeTitle}" loading="lazy"
+                        data-title="${safeTitle}" data-author="${safeAuthor}" data-course="${safeCourse}"
+                        onerror="handleCoverError(this, this.dataset.title, this.dataset.author, this.dataset.course)"
+                        class="w-full h-full object-cover">`
+                : ''
+            }
+            <div class="${coverUrl ? 'hidden ' : ''}w-full h-full bg-gradient-to-br from-red-800 to-slate-900 text-white p-2 flex flex-col justify-between select-none">
+              <span class="font-mono font-extrabold text-[10px] text-red-200 truncate">${safeCourse}</span>
+              <span class="font-bold text-[10px] leading-tight line-clamp-4">${safeTitle}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
 }
 
 function renderStudentCatalog() {
@@ -416,12 +518,15 @@ function renderStudentCatalog() {
           }
         </div>
 
-        <div>
-          <h4 class="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">${escapeHtml(book.title)}</h4>
-          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(book.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span></p>
-          <div class="flex items-center gap-2 mt-1">
-            <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
-            <span class="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">&check; Syllabus Mandated</span>
+        <div class="flex items-start gap-3.5">
+          ${renderBookCoverHtml(book, 'w-16 h-24')}
+          <div class="min-w-0 flex-1">
+            <h4 class="font-bold text-slate-900 dark:text-white text-sm leading-snug line-clamp-2">${escapeHtml(book.title)}</h4>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(book.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(book.edition)}</span></p>
+            <div class="flex flex-wrap items-center gap-2 mt-1.5">
+              <span class="text-[10px] font-mono text-slate-400 dark:text-slate-500">ISBN: ${escapeHtml(book.isbn || 'N/A')}</span>
+              <span class="text-[10px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1.5 py-0.2 rounded font-medium">&check; Syllabus Mandated</span>
+            </div>
           </div>
         </div>
 
@@ -558,8 +663,13 @@ async function renderRecommendations() {
             <span class="font-mono font-bold px-2 py-0.5 bg-slate-100 dark:bg-slate-700 text-slate-800 dark:text-slate-200 rounded">${escapeHtml(rec.courseCode)}</span>
             <span class="px-2 py-0.5 rounded-full font-bold bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">${escapeHtml(badgeLabel)}</span>
           </div>
-          <h4 class="font-bold text-slate-900 dark:text-white text-xs leading-snug line-clamp-2">${escapeHtml(rec.title)}</h4>
-          <p class="text-[11px] text-slate-500 dark:text-slate-400">${escapeHtml(rec.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(rec.edition)}</span></p>
+          <div class="flex items-start gap-3">
+            ${renderBookCoverHtml(rec, 'w-12 h-16', true)}
+            <div class="min-w-0 flex-1">
+              <h4 class="font-bold text-slate-900 dark:text-white text-xs leading-snug line-clamp-2">${escapeHtml(rec.title)}</h4>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(rec.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(rec.edition)}</span></p>
+            </div>
+          </div>
         </div>
         <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-700">
           <span class="text-xs font-black text-slate-900 dark:text-white">BDT ${Number(rec.newPrice).toLocaleString()}</span>
@@ -610,6 +720,10 @@ function openReserveModal(bookId) {
     price: price
   };
 
+  const checkoutCoverEl = document.getElementById('checkoutBookCover');
+  if (checkoutCoverEl) {
+    checkoutCoverEl.innerHTML = renderBookCoverHtml(book, 'w-12 h-16', true);
+  }
   document.getElementById('checkoutBookTitle').innerText = book.title;
   document.getElementById('checkoutBookMeta').innerText = `${book.courseCode} • ${book.edition} • ${
     isUsed ? `Used (${usedListing.conditionGrade})` : 'Brand New Copy'
@@ -645,6 +759,10 @@ function reserveBundle() {
     price: totalPrice
   };
 
+  const checkoutCoverEl = document.getElementById('checkoutBookCover');
+  if (checkoutCoverEl) {
+    checkoutCoverEl.innerHTML = bundleBooks[0] ? renderBookCoverHtml(bundleBooks[0], 'w-12 h-16', true) : '';
+  }
   document.getElementById('checkoutBookTitle').innerText = `${prog.code} Semester ${sem} Bundle (${bundleBooks.length} Books)`;
   document.getElementById('checkoutBookMeta').innerText = bundleBooks.map((b) => b.courseCode).join(', ');
   document.getElementById('checkoutPriceDisplay').innerText = `BDT ${totalPrice.toLocaleString()}`;
@@ -1494,8 +1612,13 @@ function renderCatalogManagement() {
     row.innerHTML = `
       <td class="py-3 px-3 font-mono font-bold text-slate-800 dark:text-slate-200">${escapeHtml(b.courseCode)}</td>
       <td class="py-3 px-3">
-        <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(b.title)}</span>
-        <span class="block text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(b.edition)} &bull; ISBN: ${escapeHtml(b.isbn || 'N/A')}</span>
+        <div class="flex items-center gap-2.5">
+          ${renderBookCoverHtml(b, 'w-8 h-11', true)}
+          <div class="min-w-0">
+            <span class="font-semibold text-slate-900 dark:text-white">${escapeHtml(b.title)}</span>
+            <span class="block text-[10px] text-slate-500 dark:text-slate-400">${escapeHtml(b.edition)} &bull; ISBN: ${escapeHtml(b.isbn || 'N/A')}</span>
+          </div>
+        </div>
       </td>
       <td class="py-3 px-3 text-center font-bold">${b.qtyNew}</td>
       <td class="py-3 px-3 text-center text-slate-500">${b.qtyReserved}</td>
