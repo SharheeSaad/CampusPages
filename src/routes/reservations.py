@@ -87,8 +87,14 @@ def reserve_bundle():
                 cursor.execute("""
                     UPDATE stock 
                     SET qty_reserved = qty_reserved + 1
-                    WHERE edition_id = %s;
+                    WHERE edition_id = %s AND qty_reserved < qty_new;
                 """, (book["edition_id"],))
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return jsonify({
+                        "success": False,
+                        "error": f"Book '{book['title']}' ({book['course_code']}) went out of stock during reservation."
+                    }), 409
 
                 reserved_items.append({
                     "edition_id": book["edition_id"],
@@ -141,6 +147,8 @@ def reserve_bundle():
 
 @reservations_bp.route("/book/reserve", methods=["POST"])
 @reservations_bp.route("/api/book/reserve", methods=["POST"])
+@reservations_bp.route("/used/reserve", methods=["POST"])
+@reservations_bp.route("/api/used/reserve", methods=["POST"])
 @role_required("student")
 def reserve_single_book():
     """
@@ -149,12 +157,15 @@ def reserve_single_book():
     """
     data = request.get_json(silent=True) or request.form.to_dict()
     edition_id = data.get("edition_id")
-    is_used = bool(data.get("is_used", False))
     listing_id = data.get("listing_id")
+    if "is_used" in data:
+        is_used = bool(data.get("is_used"))
+    else:
+        is_used = bool(listing_id)
     payment_method = (data.get("payment_method") or "cash").lower()
     student_id = session["user_id"]
 
-    if not edition_id:
+    if not edition_id and not (is_used and listing_id):
         return jsonify({"success": False, "error": "Edition ID is required."}), 400
 
     conn = get_db_connection()
@@ -164,13 +175,15 @@ def reserve_single_book():
                 if not listing_id:
                     return jsonify({"success": False, "error": "Listing ID is required for used copy."}), 400
                 cursor.execute("""
-                    SELECT listing_id, approved_price, asking_price, status 
+                    SELECT listing_id, edition_id, approved_price, asking_price, status 
                     FROM used_listings 
                     WHERE listing_id = %s;
                 """, (listing_id,))
                 listing = cursor.fetchone()
                 if not listing or listing["status"] != "available":
                     return jsonify({"success": False, "error": "This used listing is no longer available."}), 400
+                if not edition_id:
+                    edition_id = listing["edition_id"]
                 price = float(listing["approved_price"] or listing["asking_price"])
             else:
                 cursor.execute("""
@@ -209,7 +222,10 @@ def reserve_single_book():
                     conn.rollback()
                     return jsonify({"success": False, "error": "Used copy was already reserved."}), 409
             else:
-                cursor.execute("UPDATE stock SET qty_reserved = qty_reserved + 1 WHERE edition_id = %s;", (edition_id,))
+                cursor.execute("UPDATE stock SET qty_reserved = qty_reserved + 1 WHERE edition_id = %s AND qty_reserved < qty_new;", (edition_id,))
+                if cursor.rowcount != 1:
+                    conn.rollback()
+                    return jsonify({"success": False, "error": "This book is currently out of stock."}), 409
 
             if payment_method in ["bkash", "nagad"]:
                 cursor.execute("""
@@ -402,12 +418,17 @@ def get_reservation_slip(reservation_id):
                     ri.unit_price AS price,
                     b.title,
                     e.edition_no AS edition,
-                    COALESCE(c.course_code, 'CORE') AS course_code
+                    COALESCE(
+                        (SELECT c.course_code
+                         FROM course_books cb
+                         JOIN courses c ON cb.course_id = c.course_id
+                         WHERE cb.edition_id = e.edition_id
+                         LIMIT 1),
+                        'CORE'
+                    ) AS course_code
                 FROM reservation_items ri
                 JOIN editions e ON ri.edition_id = e.edition_id
                 JOIN books b ON e.book_id = b.book_id
-                LEFT JOIN course_books cb ON e.edition_id = cb.edition_id
-                LEFT JOIN courses c ON cb.course_id = c.course_id
                 WHERE ri.reservation_id = %s;
             """, (reservation_id,))
             items = cursor.fetchall()
@@ -589,11 +610,14 @@ def submit_used_listing():
 @reservations_bp.route("/api/notifications/read", methods=["POST"])
 @login_required
 def mark_notifications_read():
-    """Marks all notifications for the current user as read in MySQL."""
+    """Marks all notifications for the current user (or all for owner) as read in MySQL."""
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("UPDATE notifications SET is_read = TRUE WHERE user_id = %s;", (session["user_id"],))
+            if session.get("role") == "owner":
+                cursor.execute("UPDATE notifications SET is_read = TRUE;")
+            else:
+                cursor.execute("UPDATE notifications SET is_read = TRUE WHERE user_id = %s;", (session["user_id"],))
         conn.commit()
         return jsonify({"success": True})
     finally:

@@ -136,14 +136,19 @@ def fetch_mysql_state(user_id=None, role="student"):
                         ri.edition_id AS bookId,
                         b.title,
                         e.edition_no AS edition,
-                        COALESCE(c.course_code, 'COURSE') AS courseCode,
+                        COALESCE(
+                            (SELECT c.course_code
+                             FROM course_books cb
+                             JOIN courses c ON cb.course_id = c.course_id
+                             WHERE cb.edition_id = e.edition_id
+                             LIMIT 1),
+                            'COURSE'
+                        ) AS courseCode,
                         ri.listing_id AS listingId,
                         ri.unit_price AS price
                     FROM reservation_items ri
                     JOIN editions e ON ri.edition_id = e.edition_id
                     JOIN books b ON e.book_id = b.book_id
-                    LEFT JOIN course_books cb ON e.edition_id = cb.edition_id
-                    LEFT JOIN courses c ON cb.course_id = c.course_id
                     WHERE ri.reservation_id = %s;
                 """, (res["numericId"],))
                 items = cursor.fetchall()
@@ -176,6 +181,7 @@ def fetch_mysql_state(user_id=None, role="student"):
 
             # 7. Transactions (Admin audit ledger)
             transactions = []
+            net_turnover = 0.0
             if role == "owner":
                 cursor.execute("""
                     SELECT 
@@ -192,6 +198,10 @@ def fetch_mysql_state(user_id=None, role="student"):
                 """)
                 for t in cursor.fetchall():
                     amt = float(t["amount"])
+                    if t["type"] in ("payment", "cash_settlement"):
+                        net_turnover += amt
+                    elif t["type"] == "refund":
+                        net_turnover -= amt
                     res_code = f"RES-2026-{str(t['reservation_id']).zfill(3)}" if t["reservation_id"] else None
                     if t["type"] == "cash_settlement":
                         method = "CASH"
@@ -207,11 +217,12 @@ def fetch_mysql_state(user_id=None, role="student"):
                         "type": t["type"],
                         "method": method,
                         "amount": amt,
-                        "fee": round(amt * 0.10) if t["type"] in ["payment", "cash_settlement"] else (amt if t["type"] == "commission" else 0),
-                        "sellerPayout": round(amt * 0.90) if t["type"] in ["payment", "cash_settlement"] else (amt if t["type"] == "payout" else 0),
+                        "fee": amt if t["type"] == "commission" else 0.0,
+                        "sellerPayout": amt if t["type"] == "payout" else 0.0,
                         "createdAt": t["createdAt"],
                         "details": f"{t['type'].replace('_', ' ').title()} ({method}) for {ref_label}"
                     })
+            net_turnover = round(net_turnover, 2)
 
             # 8. Notifications (scoped to current user)
             notif_query = """
@@ -260,6 +271,7 @@ def fetch_mysql_state(user_id=None, role="student"):
                 "reservations": reservations,
                 "waitlist": waitlist,
                 "transactions": transactions,
+                "netTurnover": net_turnover,
                 "notifications": notifications,
             }
     finally:
