@@ -31,6 +31,78 @@ function escapeHtml(str) {
 }
 
 // =====================================================================
+// Nearby Bookstore Referral Directory (Out-of-Stock Fallback)
+// =====================================================================
+const NEARBY_BOOKSTORES = [
+  {
+    name: 'Nilkhet Academic Book Market (Gate 2)',
+    area: 'New Market, Dhaka (~25 min)',
+    specialty: 'Engineering, CS & Business Editions',
+    availability: 'High likelihood (call/visit)'
+  },
+  {
+    name: 'Rokomari.com Academic Store',
+    area: 'Online Campus Delivery',
+    specialty: 'Original & Local Print Editions',
+    availability: '1–2 Business Days'
+  },
+  {
+    name: 'Aziz Super Market Bookshops',
+    area: 'Shahbagh, Dhaka (~20 min)',
+    specialty: 'Reference, Humanities & Design',
+    availability: 'Moderate likelihood'
+  }
+];
+
+function renderNearbyBookstoresHtml(collapsible = true) {
+  const rows = NEARBY_BOOKSTORES.map(
+    (s) => `
+      <div class="py-1.5 border-t border-amber-200/70 dark:border-amber-800/50 first:border-t-0">
+        <div class="flex items-start justify-between gap-2">
+          <span class="font-bold text-slate-800 dark:text-slate-100 text-[11px] leading-tight">${escapeHtml(s.name)}</span>
+          <span class="shrink-0 px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 text-[9px] font-bold">${escapeHtml(s.availability)}</span>
+        </div>
+        <p class="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(s.area)} &bull; ${escapeHtml(s.specialty)}</p>
+      </div>
+    `
+  ).join('');
+
+  if (collapsible) {
+    return `
+      <div class="mb-2.5 p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 text-left">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold text-amber-900 dark:text-amber-300">Nearby Store Referrals (Out of Stock)</span>
+          <button type="button" onclick="this.closest('div').nextElementSibling.classList.toggle('hidden')"
+                  class="text-[10px] font-bold text-red-600 dark:text-red-400 hover:underline shrink-0">
+            View Details
+          </button>
+        </div>
+        <div class="mt-1.5 space-y-0.5">
+          ${NEARBY_BOOKSTORES.map(
+            (s) => `
+              <div class="flex items-center justify-between gap-2 text-[10px]">
+                <span class="text-slate-700 dark:text-slate-200 font-medium truncate">${escapeHtml(s.name)}</span>
+                <span class="text-amber-800 dark:text-amber-300 font-semibold shrink-0">${escapeHtml(s.area.split('(')[0].trim())}</span>
+              </div>
+            `
+          ).join('')}
+        </div>
+        <div class="hidden mt-2 pt-1.5 border-t border-amber-200 dark:border-amber-800/70">
+          ${rows}
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-600 space-y-1">
+      <p class="text-[11px] font-bold text-slate-800 dark:text-slate-200">Nearby Store Referrals (Out of Stock)</p>
+      <div>${rows}</div>
+    </div>
+  `;
+}
+
+// =====================================================================
 // Real Publisher Book Cover Loader & Google Books Fallback
 // =====================================================================
 function getBookCoverUrl(book) {
@@ -595,6 +667,7 @@ function renderStudentCatalog() {
         ${
           isOutOfStock && !usedListing
             ? `
+            ${renderNearbyBookstoresHtml(true)}
             <button onclick="openWaitlistModal(${book.id})" 
                     class="w-full py-2.5 px-3 bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
@@ -1060,6 +1133,10 @@ function openWaitlistModal(bookId) {
   activeWaitlistBookId = bookId;
   document.getElementById('waitlistBookTitle').innerText = book.title;
   document.getElementById('waitlistBookMeta').innerText = `${book.courseCode} • ${book.edition} • Mandated by Syllabus`;
+  const nearbyContainer = document.getElementById('waitlistNearbyReferrals');
+  if (nearbyContainer) {
+    nearbyContainer.innerHTML = renderNearbyBookstoresHtml(false);
+  }
 
   openModal('modalWaitlist');
 }
