@@ -1,6 +1,6 @@
 -- =====================================================================
 -- CampusPages Seed Data (run AFTER schema.sql)
--- Demo login for ALL accounts: Password123!   (hashes verified with Werkzeug)
+-- Demo logins: admin/admin, 1800001/123, 1702400001/123, 1702500002/123
 -- Complete Curricular Catalogue: 18 Undergraduate Programmes & Courses with Credits
 -- =====================================================================
 
@@ -480,37 +480,69 @@ INSERT INTO courses (course_id, programme_id, course_code, title, semester_no, c
 -- 5. books (D2 Academic Catalogue)
 -- ---------------------------------------------------------------------
 INSERT INTO books (book_id, title, author) VALUES
-(1, 'Systems Analysis and Design', 'Kendall & Kendall'),
-(2, 'Data Structures and Algorithm Analysis in Java', 'Mark Allen Weiss'),
-(3, 'Database System Concepts', 'Silberschatz, Korth & Sudarshan'),
-(4, 'Computer Networking: A Top-Down Approach', 'Kurose & Ross');
+(1,  'Systems Analysis and Design', 'Kendall & Kendall'),
+(2,  'Data Structures and Algorithm Analysis in Java', 'Mark Allen Weiss'),
+(3,  'Database System Concepts', 'Silberschatz, Korth & Sudarshan'),
+(4,  'Computer Networking: A Top-Down Approach', 'Kurose & Ross'),
+(5,  'Human-Computer Interaction', 'Alan Dix, Janet Finlay, Gregory Abowd & Russell Beale'),
+(6,  'Operating System Concepts', 'Abraham Silberschatz, Peter Baer Galvin & Greg Gagne'),
+(7,  'Database Systems: A Practical Approach to Design, Implementation, and Management', 'Thomas Connolly & Carolyn Begg'),
+(8,  'Introduction to Java Programming and Data Structures', 'Y. Daniel Liang'),
+(9,  'Fundamentals of Web Development', 'Randy Connolly & Ricardo Hoar'),
+(10, 'Problem Solving and Program Design in C', 'Jeri R. Hanly & Elliot B. Koffman'),
+(11, 'Discrete Mathematics and Its Applications', 'Kenneth H. Rosen'),
+(12, 'Financial and Managerial Accounting', 'Carl S. Warren, James M. Reeve & Jonathan Duchac');
 
 -- ---------------------------------------------------------------------
 -- 6. editions (D2 Academic Catalogue)
 -- ---------------------------------------------------------------------
 INSERT INTO editions (edition_id, book_id, isbn, edition_no, new_price) VALUES
-(1, 1, '978-0134785554', '10th Global Edition', 1850.00),
-(2, 2, '978-0132576277', '3rd Edition', 1600.00),
-(3, 3, '978-0078022159', '7th Edition', 2100.00),
-(4, 4, '978-0136681557', '8th Edition', 2400.00);
+(1,  1,  '978-0134785554', '10th Global Edition', 1850.00),
+(2,  2,  '978-0132576277', '3rd Edition',         1600.00),
+(3,  3,  '978-0078022159', '7th Edition',         2100.00),
+(4,  4,  '978-0136681557', '8th Edition',         2400.00),
+(5,  5,  '978-0130461094', '3rd Edition',         1750.00),
+(6,  6,  '978-1119800361', '10th Edition',        2250.00),
+(7,  7,  '978-0132943260', '6th Edition',         2150.00),
+(8,  8,  '978-0134670942', '12th Edition',        1950.00),
+(9,  9,  '978-0134481265', '2nd Edition',         1800.00),
+(10, 10, '978-0134014890', '8th Edition',         1550.00),
+(11, 11, '978-1259676512', '8th Edition',         2050.00),
+(12, 12, '978-1337902663', '15th Edition',        1900.00);
 
 -- ---------------------------------------------------------------------
 -- 7. course_books (D3 Syllabus & Forecast Parameters)
 -- ---------------------------------------------------------------------
 INSERT INTO course_books (course_id, edition_id, term, expected_enrolment, is_required, confirmed_by, confirmed_at) VALUES
-(1, 1, 'September 2026', 45, TRUE, 2, '2026-09-01 10:00:00'),
-(2, 2, 'September 2026', 60, TRUE, 2, '2026-09-01 10:00:00'),
-(3, 3, 'September 2026', 55, TRUE, 2, '2026-09-01 10:00:00'),
-(4, 4, 'September 2026', 40, TRUE, 2, '2026-09-01 10:00:00');
+(1,   1,  'September 2026', 45, TRUE, 2, '2026-09-01 10:00:00'),
+(2,   2,  'September 2026', 60, TRUE, 2, '2026-09-01 10:00:00'),
+(3,   3,  'September 2026', 55, TRUE, 2, '2026-09-01 10:00:00'),
+(4,   4,  'September 2026', 40, TRUE, 2, '2026-09-01 10:00:00'),
+(15,  5,  'September 2026', 52, TRUE, 2, '2026-09-02 09:30:00'),
+(16,  6,  'September 2026', 58, TRUE, 2, '2026-09-02 09:30:00'),
+(17,  7,  'September 2026', 50, TRUE, 2, '2026-09-02 09:30:00'),
+(9,   8,  'September 2026', 65, TRUE, 2, '2026-09-02 10:15:00'),
+(10,  9,  'September 2026', 62, TRUE, 2, '2026-09-02 10:15:00'),
+(5,   10, 'September 2026', 75, TRUE, 2, '2026-09-02 11:00:00'),
+(6,   11, 'September 2026', 72, TRUE, 2, '2026-09-02 11:00:00'),
+(165, 12, 'September 2026', 48, TRUE, 2, '2026-09-02 11:45:00');
 
 -- ---------------------------------------------------------------------
 -- 8. stock (D4 Stock)
 -- ---------------------------------------------------------------------
 INSERT INTO stock (edition_id, qty_new, qty_reserved) VALUES
-(1, 15, 1),
-(2, 10, 1),
-(3, 6,  0),
-(4, 0,  0);
+(1,  15, 1),
+(2,  10, 1),
+(3,  6,  0),
+(4,  0,  0),
+(5,  14, 0),
+(6,  11, 0),
+(7,  9,  0),
+(8,  18, 0),
+(9,  12, 0),
+(10, 22, 0),
+(11, 16, 0),
+(12, 13, 0);
 
 -- ---------------------------------------------------------------------
 -- 9. used_listings (D5 Used Listings)
@@ -518,7 +550,8 @@ INSERT INTO stock (edition_id, qty_new, qty_reserved) VALUES
 INSERT INTO used_listings (listing_id, seller_id, edition_id, declared_condition, condition_grade, asking_price, approved_price, status) VALUES
 (1, 3, 2, 'good', 'good',     1000.00, 950.00,  'available'),
 (2, 3, 3, 'good', 'like_new', 1400.00, 1300.00, 'reserved'),
-(3, 3, 1, 'fair', NULL,       900.00,  NULL,    'pending_inspection');
+(3, 3, 1, 'fair', NULL,       900.00,  NULL,    'pending_inspection'),
+(4, 3, 5, 'good', 'good',     1200.00, 1100.00, 'sold');
 
 -- ---------------------------------------------------------------------
 -- 10. reservations (D6 Reservations)
