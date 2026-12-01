@@ -12,6 +12,7 @@ Stores official academic degree programmes offered by the university.
 | `programme_id` | INT | No | PK | Auto-increment unique programme identifier. |
 | `code` | VARCHAR(20) | No | UQ | Short programme abbreviation (e.g., `BCS`, `BIT`, `BBA`). |
 | `name` | VARCHAR(150) | No | | Full formal degree title. |
+| `total_semesters` | INT | No | | Supported semester count (`ck_programmes_semesters`: `1 <= total_semesters <= 12`). Default `9`. |
 
 ---
 
@@ -32,6 +33,7 @@ Unified user authentication entity enforcing role-based permissions (`student`, 
 | Attribute | Data Type | Nullable | Key | Constraints & Business Rules |
 | :--- | :--- | :--- | :--- | :--- |
 | `user_id` | INT | No | PK | Auto-increment unique account identifier. |
+| `login_id` | VARCHAR(50) | No | UQ | Authentication identifier (`170...` for students, `180...` for faculty, `'admin'` for owner). |
 | `email` | VARCHAR(120) | No | UQ | Institutional or demo email format. |
 | `password_hash` | VARCHAR(255) | No | | Werkzeug salted hash (PBKDF2/scrypt). Plaintext is never stored. |
 | `full_name` | VARCHAR(100) | No | | Registered full name. |
@@ -52,9 +54,12 @@ Curricular units tied to degree programmes and semester schedules.
 | :--- | :--- | :--- | :--- | :--- |
 | `course_id` | INT | No | PK | Auto-increment unique course record ID. |
 | `programme_id` | INT | No | FK | References `programmes(programme_id)` `ON DELETE CASCADE`. |
-| `course_code` | VARCHAR(20) | No | UQ | Academic course syllabus code (e.g., `BIC3203`). |
+| `course_code` | VARCHAR(20) | No | UQ | Academic course syllabus code (e.g., `BIC3203`). Unique per programme via `uq_programme_course (programme_id, course_code)`. |
 | `title` | VARCHAR(150) | No | | Course module name. |
 | `semester_no` | INT | No | | Semester sequence number. `CHECK (semester_no >= 1 AND semester_no <= 12)`. |
+| `credits` | INT | No | | Credit hours for the course. `CHECK (credits > 0 AND credits <= 10)`. Default `3`. |
+
+*Composite Unique Constraint:* `uq_programme_course (programme_id, course_code)` allows shared foundation modules (e.g., `BIC1114`) across multiple degree programmes without code collisions.
 
 ---
 

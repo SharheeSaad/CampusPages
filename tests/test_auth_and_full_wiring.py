@@ -232,6 +232,67 @@ class TestAuthRoleSeparationAndFullWiring(unittest.TestCase):
         self.assertEqual(me_res.status_code, 200)
         self.assertEqual(me_res.get_json()["user"]["role"], "owner")
 
+    def test_catalog_restock_waitlist_payout_analytics_and_ledger_triggers(self):
+        """Verify FR-04/12 restock waitlist, FR-17 payout, FR-10/16 endpoints, and MySQL ledger immutability triggers."""
+        init_database()
+        self.client.post("/api/auth/login", json={"login_id": "admin", "password": "admin"})
+
+        # 1. Restock out-of-stock edition_id=4 -> stamps waitlist.notified_at
+        restock = self.client.post("/api/admin/catalog", json={"edition_id": 4, "add_qty": 8})
+        self.assertEqual(restock.status_code, 200)
+        self.assertEqual(restock.get_json()["waitlist_notified"], 1)
+
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute("SELECT notified_at FROM waitlist WHERE edition_id = 4;")
+            self.assertIsNotNone(cur.fetchone()["notified_at"])
+        conn.close()
+
+        # 2. Disburse seeded 'sold' listing (listing_id=4, approved_price=1100.00 -> 90% = 990.00)
+        payout = self.client.post("/api/admin/payout", json={"listing_id": 4})
+        self.assertEqual(payout.status_code, 200)
+        self.assertEqual(payout.get_json()["status"], "paid_out")
+        self.assertEqual(payout.get_json()["payout_amount"], 990.0)
+
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute("SELECT status FROM used_listings WHERE listing_id = 4;")
+            self.assertEqual(cur.fetchone()["status"], "paid_out")
+            cur.execute("SELECT txn_type, amount FROM transactions WHERE listing_id = 4;")
+            txn = cur.fetchone()
+            self.assertIsNotNone(txn)
+            self.assertEqual(txn["txn_type"], "payout")
+            self.assertEqual(float(txn["amount"]), 990.0)
+        conn.close()
+
+        # 3. FR-10 Recommendations & FR-16 Executive Dashboard
+        rec_res = self.client.get("/api/catalogue/recommendations?programme_id=1&semester=4")
+        self.assertEqual(rec_res.status_code, 200)
+        self.assertGreater(len(rec_res.get_json()["recommendations"]), 0)
+
+        dash_res = self.client.get("/api/admin/dashboard")
+        self.assertEqual(dash_res.status_code, 200)
+        dash = dash_res.get_json()
+        self.assertIn("stockVsDemand", dash)
+        self.assertIn("reservationsByStatus", dash)
+        self.assertEqual(dash["financials"]["totalPayouts"], 990.0)
+
+        # 4. Database trigger immutability test (UPDATE and DELETE on transactions raise SQLSTATE 45000)
+        import pymysql
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cur:
+                with self.assertRaises(pymysql.err.OperationalError) as upd_err:
+                    cur.execute("UPDATE transactions SET amount = 1.00 WHERE txn_id = 1;")
+                self.assertIn("Ledger is immutable", str(upd_err.exception))
+
+                with self.assertRaises(pymysql.err.OperationalError) as del_err:
+                    cur.execute("DELETE FROM transactions WHERE txn_id = 1;")
+                self.assertIn("Ledger is immutable", str(del_err.exception))
+        finally:
+            conn.rollback()
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()
