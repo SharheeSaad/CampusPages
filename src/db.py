@@ -23,12 +23,17 @@ def get_db_connection(use_db=True):
 
 def init_database():
     """Executes database/schema.sql and database/seed.sql into MySQL."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    db_dir = os.path.abspath(os.path.join(base_dir, "..", "database"))
+    schema_path = os.path.join(db_dir, "schema.sql")
+    seed_path = os.path.join(db_dir, "seed.sql")
+
     conn = get_db_connection(use_db=False)
     try:
         with conn.cursor() as cursor:
-            with open("database/schema.sql", "r", encoding="utf-8") as f:
+            with open(schema_path, "r", encoding="utf-8") as f:
                 cursor.execute(f.read())
-            with open("database/seed.sql", "r", encoding="utf-8") as f:
+            with open(seed_path, "r", encoding="utf-8") as f:
                 cursor.execute(f.read())
         conn.commit()
         print("[OK] schema.sql and seed.sql executed successfully!")

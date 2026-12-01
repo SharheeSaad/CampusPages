@@ -181,6 +181,64 @@ class TestSRSEndpointsAndFixes(unittest.TestCase):
         self.assertGreater(len(rec["cohortPopular"]), 0)
         self.assertGreater(len(rec["recommendations"]), 0)
 
+    def test_07_edge_case_validations(self):
+        """checkout_pay rejects cancelled/completed (400); invalid semester -> 400; duplicate ISBN -> 409."""
+        init_database()
+        # 1. Invalid non-numeric semester on /api/catalogue -> 400
+        bad_sem = self.client.get("/api/catalogue?semester=abc")
+        self.assertEqual(bad_sem.status_code, 400)
+        self.assertFalse(bad_sem.get_json()["success"])
+
+        # 2. checkout_pay rejects cancelled and completed reservations with 400
+        self.client.post("/api/auth/login", json={"login_id": "1702400001", "password": "123"})
+        res_to_cancel = self.client.post("/api/book/reserve", json={"edition_id": 2, "payment_method": "cash"})
+        self.assertEqual(res_to_cancel.status_code, 201)
+        cancelled_id = res_to_cancel.get_json()["reservation"]["numericId"]
+
+        cancel_res = self.client.post("/api/reservations/cancel", json={"reservation_id": cancelled_id})
+        self.assertEqual(cancel_res.status_code, 200)
+        pay_cancelled = self.client.post("/api/checkout/pay", json={"reservation_id": cancelled_id, "payment_method": "bkash"})
+        self.assertEqual(pay_cancelled.status_code, 400)
+        self.assertIn("cancelled", pay_cancelled.get_json()["error"].lower())
+
+        # Create a new reservation, complete it via owner, then try to pay as student
+        res_new = self.client.post("/api/book/reserve", json={"edition_id": 2, "payment_method": "cash"})
+        self.assertEqual(res_new.status_code, 201)
+        res_id = res_new.get_json()["reservation"]["numericId"]
+        qr_token = res_new.get_json()["reservation"]["qrToken"]
+
+        self.client.post("/api/auth/login", json={"login_id": "admin", "password": "admin"})
+        pickup_res = self.client.post("/api/admin/pickup/complete", json={"qr_token": qr_token})
+        self.assertEqual(pickup_res.status_code, 200)
+
+        self.client.post("/api/auth/login", json={"login_id": "1702400001", "password": "123"})
+        pay_completed = self.client.post("/api/checkout/pay", json={"reservation_id": res_id, "payment_method": "bkash"})
+        self.assertEqual(pay_completed.status_code, 400)
+        self.assertIn("completed", pay_completed.get_json()["error"].lower())
+
+        # 3. Duplicate ISBN on /api/admin/catalog -> 409
+        self.client.post("/api/auth/login", json={"login_id": "admin", "password": "admin"})
+        first_res = self.client.post("/api/admin/catalog", json={
+            "title": "Unique ISBN Book",
+            "author": "Test Author",
+            "edition_no": "1st Edition",
+            "isbn": "978-9999999999",
+            "new_price": 1500,
+            "qty_new": 5
+        })
+        self.assertEqual(first_res.status_code, 201)
+
+        dup_res = self.client.post("/api/admin/catalog", json={
+            "title": "Duplicate ISBN Book",
+            "author": "Test Author 2",
+            "edition_no": "1st Edition",
+            "isbn": "978-9999999999",
+            "new_price": 1500,
+            "qty_new": 5
+        })
+        self.assertEqual(dup_res.status_code, 409)
+        self.assertFalse(dup_res.get_json()["success"])
+
 
 if __name__ == "__main__":
     unittest.main()

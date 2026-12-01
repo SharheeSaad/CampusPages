@@ -70,8 +70,12 @@ def get_catalogue():
                 query += " AND c.programme_id = %s"
                 params.append(programme_id)
             if semester and semester != "all":
+                try:
+                    sem_int = int(semester)
+                except (TypeError, ValueError):
+                    return jsonify({"success": False, "error": "Invalid semester parameter."}), 400
                 query += " AND c.semester_no = %s"
-                params.append(int(semester))
+                params.append(sem_int)
 
             query += " ORDER BY c.semester_no ASC, c.course_code ASC;"
             cursor.execute(query, tuple(params))

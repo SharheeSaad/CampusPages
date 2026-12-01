@@ -66,11 +66,14 @@ def fetch_mysql_state(user_id=None, role="student"):
                     COALESCE(s.qty_new, 0) AS qtyNew,
                     COALESCE(s.qty_reserved, 0) AS qtyReserved,
                     cb.expected_enrolment AS enrolment,
+                    COALESCE(fp.buy_rate, 0.650) AS buyRate,
+                    COALESCE(fp.buffer, 5) AS buffer,
                     cb.term,
                     COALESCE(u.full_name, 'Dr. Syllabus Instructor') AS confirmedBy,
                     CAST(cb.confirmed_at AS CHAR) AS confirmedAt
                 FROM course_books cb
                 JOIN courses c ON cb.course_id = c.course_id
+                LEFT JOIN forecast_params fp ON c.programme_id = fp.programme_id
                 JOIN editions e ON cb.edition_id = e.edition_id
                 JOIN books b ON e.book_id = b.book_id
                 LEFT JOIN stock s ON e.edition_id = s.edition_id
@@ -80,6 +83,43 @@ def fetch_mysql_state(user_id=None, role="student"):
             books = cursor.fetchall()
             for b in books:
                 b["newPrice"] = float(b["newPrice"])
+                b["buyRate"] = float(b["buyRate"])
+                b["buffer"] = int(b["buffer"])
+
+            # 3b. All Editions (including standalone editions not yet linked in course_books)
+            cursor.execute("""
+                SELECT
+                    e.edition_id AS id,
+                    b.title,
+                    b.author,
+                    e.edition_no AS edition,
+                    e.isbn,
+                    e.new_price AS newPrice,
+                    COALESCE(s.qty_new, 0) AS qtyNew,
+                    COALESCE(s.qty_reserved, 0) AS qtyReserved,
+                    COALESCE((
+                        SELECT GROUP_CONCAT(DISTINCT c.course_code ORDER BY c.course_code SEPARATOR ', ')
+                        FROM course_books cb
+                        JOIN courses c ON cb.course_id = c.course_id
+                        WHERE cb.edition_id = e.edition_id
+                    ), 'Unlinked / Standalone') AS courseCode,
+                    (
+                        SELECT c.programme_id
+                        FROM course_books cb
+                        JOIN courses c ON cb.course_id = c.course_id
+                        WHERE cb.edition_id = e.edition_id
+                        LIMIT 1
+                    ) AS programmeId
+                FROM editions e
+                JOIN books b ON e.book_id = b.book_id
+                LEFT JOIN stock s ON e.edition_id = s.edition_id
+                ORDER BY e.edition_id ASC;
+            """)
+            all_editions = cursor.fetchall()
+            for ed in all_editions:
+                ed["newPrice"] = float(ed["newPrice"])
+                ed["qtyNew"] = int(ed["qtyNew"])
+                ed["qtyReserved"] = int(ed["qtyReserved"])
 
             # 4. Used Listings
             cursor.execute("""
@@ -267,6 +307,7 @@ def fetch_mysql_state(user_id=None, role="student"):
                 "programmes": programmes,
                 "courses": courses,
                 "books": books,
+                "allEditions": all_editions,
                 "usedListings": used_listings,
                 "reservations": reservations,
                 "waitlist": waitlist,
