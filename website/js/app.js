@@ -649,6 +649,8 @@ async function renderRecommendations() {
     }
 
     recs.slice(0, 6).forEach((rec) => {
+      const matched = state.books.find((b) => b.id === rec.id);
+      const bookWithIsbn = { ...matched, ...rec, isbn: rec.isbn || (matched && matched.isbn) };
       const available = Math.max(0, Number(rec.qtyAvailable || 0));
       const isOos = available <= 0;
       const badgeLabel = rec.source === 'co_reserved'
@@ -664,7 +666,7 @@ async function renderRecommendations() {
             <span class="px-2 py-0.5 rounded-full font-bold bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800">${escapeHtml(badgeLabel)}</span>
           </div>
           <div class="flex items-start gap-3">
-            ${renderBookCoverHtml(rec, 'w-12 h-16', true)}
+            ${renderBookCoverHtml(bookWithIsbn, 'w-12 h-16', true)}
             <div class="min-w-0 flex-1">
               <h4 class="font-bold text-slate-900 dark:text-white text-xs leading-snug line-clamp-2">${escapeHtml(rec.title)}</h4>
               <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(rec.author)} &bull; <span class="text-red-600 dark:text-red-400 font-semibold">${escapeHtml(rec.edition)}</span></p>
