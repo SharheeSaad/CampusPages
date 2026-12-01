@@ -491,24 +491,46 @@ INSERT INTO books (book_id, title, author) VALUES
 (9,  'Fundamentals of Web Development', 'Randy Connolly & Ricardo Hoar'),
 (10, 'Problem Solving and Program Design in C', 'Jeri R. Hanly & Elliot B. Koffman'),
 (11, 'Discrete Mathematics and Its Applications', 'Kenneth H. Rosen'),
-(12, 'Financial and Managerial Accounting', 'Carl S. Warren, James M. Reeve & Jonathan Duchac');
+(12, 'Financial and Managerial Accounting', 'Carl S. Warren, James M. Reeve & Jonathan Duchac'),
+(13, 'Applying UML and Patterns', 'Craig Larman'),
+(14, 'Database Administration: The Complete Guide to DBA Practices and Procedures', 'Craig S. Mullins'),
+(15, 'Data Communications and Networking', 'Behrouz A. Forouzan'),
+(16, 'Software Project Management', 'Bob Hughes & Mike Cotterell'),
+(17, 'Fundamentals of Multimedia', 'Ze-Nian Li, Mark S. Drew & Jiangchuan Liu'),
+(18, 'Cloud Computing: Concepts, Technology & Architecture', 'Thomas Erl, Zaigham Mahmood & Ricardo Puttini'),
+(19, 'Clean Code: A Handbook of Agile Software Craftsmanship', 'Robert C. Martin'),
+(20, 'Research Design: Qualitative, Quantitative, and Mixed Methods Approaches', 'John W. Creswell & J. David Creswell'),
+(21, 'Cryptography and Network Security: Principles and Practice', 'William Stallings'),
+(22, 'The Pragmatic Programmer: Your Journey to Mastery', 'David Thomas & Andrew Hunt'),
+(23, 'Cracking the Coding Interview: 189 Programming Questions and Solutions', 'Gayle Laakmann McDowell');
 
 -- ---------------------------------------------------------------------
 -- 6. editions (D2 Academic Catalogue)
 -- ---------------------------------------------------------------------
 INSERT INTO editions (edition_id, book_id, isbn, edition_no, new_price) VALUES
-(1,  1,  '978-0134785554', '10th Global Edition', 1850.00),
-(2,  2,  '978-0132576277', '3rd Edition',         1600.00),
-(3,  3,  '978-0078022159', '7th Edition',         2100.00),
-(4,  4,  '978-0136681557', '8th Edition',         2400.00),
-(5,  5,  '978-0130461094', '3rd Edition',         1750.00),
-(6,  6,  '978-1119800361', '10th Edition',        2250.00),
-(7,  7,  '978-0132943260', '6th Edition',         2150.00),
-(8,  8,  '978-0134670942', '12th Edition',        1950.00),
-(9,  9,  '978-0134481265', '2nd Edition',         1800.00),
-(10, 10, '978-0134014890', '8th Edition',         1550.00),
-(11, 11, '978-1259676512', '8th Edition',         2050.00),
-(12, 12, '978-1337902663', '15th Edition',        1900.00);
+(1,  1,  '978-0134785554', '10th Global Edition',       1850.00),
+(2,  2,  '978-0132576277', '3rd Edition',               1600.00),
+(3,  3,  '978-0078022159', '7th Edition',               2100.00),
+(4,  4,  '978-0136681557', '8th Edition',               2400.00),
+(5,  5,  '978-0130461094', '3rd Edition',               1750.00),
+(6,  6,  '978-1119800361', '10th Edition',              2250.00),
+(7,  7,  '978-0132943260', '6th Edition',               2150.00),
+(8,  8,  '978-0134670942', '12th Edition',              1950.00),
+(9,  9,  '978-0134481265', '2nd Edition',               1800.00),
+(10, 10, '978-0134014890', '8th Edition',               1550.00),
+(11, 11, '978-1259676512', '8th Edition',               2050.00),
+(12, 12, '978-1337902663', '15th Edition',              1900.00),
+(13, 13, '978-0131489066', '3rd Edition',               1950.00),
+(14, 14, '978-0321822949', '2nd Edition',               2100.00),
+(15, 15, '978-0073376226', '5th Edition',               2000.00),
+(16, 16, '978-0077109899', '6th Edition',               1750.00),
+(17, 17, '978-3030621230', '3rd Edition',               1850.00),
+(18, 18, '978-0133387520', '1st Edition',               2200.00),
+(19, 19, '978-0132350884', '1st Edition',               1900.00),
+(20, 20, '978-1071817940', '6th Edition',               1700.00),
+(21, 21, '978-0136707226', '8th Edition',               2300.00),
+(22, 22, '978-0135957059', '20th Anniversary Edition',  2050.00),
+(23, 23, '978-0984782857', '6th Edition',               1650.00);
 
 -- ---------------------------------------------------------------------
 -- 7. course_books (D3 Syllabus & Forecast Parameters)
@@ -525,7 +547,18 @@ INSERT INTO course_books (course_id, edition_id, term, expected_enrolment, is_re
 (10,  9,  'September 2026', 62, TRUE, 2, '2026-09-02 10:15:00'),
 (5,   10, 'September 2026', 75, TRUE, 2, '2026-09-02 11:00:00'),
 (6,   11, 'September 2026', 72, TRUE, 2, '2026-09-02 11:00:00'),
-(165, 12, 'September 2026', 48, TRUE, 2, '2026-09-02 11:45:00');
+(165, 12, 'September 2026', 48, TRUE, 2, '2026-09-02 11:45:00'),
+(12,  13, 'September 2026', 54, TRUE, 2, '2026-09-03 09:00:00'),
+(13,  14, 'September 2026', 51, TRUE, 2, '2026-09-03 09:00:00'),
+(18,  15, 'September 2026', 49, TRUE, 2, '2026-09-03 09:30:00'),
+(20,  16, 'September 2026', 46, TRUE, 2, '2026-09-03 09:30:00'),
+(22,  17, 'September 2026', 42, TRUE, 2, '2026-09-03 10:00:00'),
+(24,  18, 'September 2026', 44, TRUE, 2, '2026-09-03 10:00:00'),
+(27,  19, 'September 2026', 38, TRUE, 2, '2026-09-03 10:30:00'),
+(29,  20, 'September 2026', 36, TRUE, 2, '2026-09-03 10:30:00'),
+(31,  21, 'September 2026', 41, TRUE, 2, '2026-09-03 11:00:00'),
+(34,  22, 'September 2026', 35, TRUE, 2, '2026-09-03 11:30:00'),
+(35,  23, 'September 2026', 35, TRUE, 2, '2026-09-03 11:30:00');
 
 -- ---------------------------------------------------------------------
 -- 8. stock (D4 Stock)
@@ -540,9 +573,20 @@ INSERT INTO stock (edition_id, qty_new, qty_reserved) VALUES
 (7,  9,  0),
 (8,  18, 0),
 (9,  12, 0),
-(10, 22, 0),
+(10, 20, 0),
 (11, 16, 0),
-(12, 13, 0);
+(12, 13, 0),
+(13, 12, 0),
+(14, 8,  0),
+(15, 10, 0),
+(16, 9,  0),
+(17, 7,  0),
+(18, 11, 0),
+(19, 15, 0),
+(20, 6,  0),
+(21, 9,  0),
+(22, 14, 0),
+(23, 18, 0);
 
 -- ---------------------------------------------------------------------
 -- 9. used_listings (D5 Used Listings)
